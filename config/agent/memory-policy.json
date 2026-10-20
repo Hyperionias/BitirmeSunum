@@ -1,0 +1,52 @@
+{
+  "schema_version": "1.0",
+  "policy_version": "0.1.0",
+  "decision_scope": "memory_confirmation_prompt",
+  "allowed_actions": [
+    "ask_confirmation",
+    "skip_candidate"
+  ],
+  "direct_approval_phrases": [
+    "bunu hatırla",
+    "burayı hatırla",
+    "burası önemli",
+    "hafızana kaydet"
+  ],
+  "features": [
+    "candidate_type",
+    "explicit_memory_request",
+    "player_named_location",
+    "task_relevance",
+    "contains_resource",
+    "contains_chest",
+    "novelty",
+    "similar_record_exists"
+  ],
+  "reward_table": {
+    "important_and_asked": 1.0,
+    "important_and_skipped": -1.0,
+    "unimportant_and_skipped": 0.5,
+    "unimportant_and_asked": -0.25
+  },
+  "dataset_target": {
+    "train": 30,
+    "development": 10,
+    "test": 20
+  },
+  "algorithm": {
+    "name": "tabular_contextual_bandit",
+    "selection": "epsilon_greedy",
+    "epsilon_start": 0.3,
+    "epsilon_min": 0.05,
+    "epsilon_decay": 0.95,
+    "random_seed": 22011645
+  },
+  "safety": {
+    "requires_real_player_confirmation_for_persistence": true,
+    "may_write_memory_without_confirmation": false,
+    "may_read_hidden_world_state": false,
+    "may_read_test_labels_during_inference": false,
+    "update_policy_during_test": false
+  }
+}
+

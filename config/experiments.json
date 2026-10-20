@@ -1,0 +1,23 @@
+{
+  "schema_version": "1.0",
+  "random_seed": 22011645,
+  "memory_comparison": {
+    "methods": ["M0", "M1", "M2"],
+    "scenarios": ["S1", "S2", "S3", "S4"],
+    "repetitions": 3,
+    "planned_evaluations": 36,
+    "recent_messages": 6,
+    "shared_memory_budget_tokens": 700,
+    "shared_verified_snapshot": true,
+    "shared_embedding_model": true,
+    "shared_update_rules": true,
+    "graph": { "seed_top_k": 3, "max_hops": 2, "max_candidate_relations": 20 }
+  },
+  "feedback_comparison": {
+    "methods": ["F0", "F1"],
+    "separate_from_memory_comparison": true,
+    "dataset_target": { "train": 30, "development": 10, "test": 20 },
+    "update_policy_during_test": false,
+    "requires_frozen_policy": true
+  }
+}

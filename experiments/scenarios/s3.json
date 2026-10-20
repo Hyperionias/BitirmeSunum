@@ -1,0 +1,18 @@
+{
+  "schema_version": "1.0",
+  "scenario_id": "S3",
+  "name": "Değişen bilgi",
+  "status": "draft",
+  "objective": "Aynı konumu yeniden gözleyerek tükenen kaynağın durumunu güncelleme.",
+  "world_snapshot_id": null,
+  "verified_memory_snapshot_id": null,
+  "minimum_intervening_player_messages": 8,
+  "methods": [
+    "M0",
+    "M1",
+    "M2"
+  ],
+  "repetitions": 3,
+  "route": [],
+  "messages": []
+}

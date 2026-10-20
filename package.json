@@ -1,0 +1,27 @@
+{
+  "name": "minecraft-graph-memory-companion",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Minecraft Ajanlarında Graf Hafızası ve Etkileşimli Öğrenme - başlangıç iskeleti",
+  "type": "module",
+  "engines": { "node": ">=24 <25" },
+  "scripts": {
+    "dev": "tsx src/main.ts",
+    "start": "node dist/main.js",
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.check.json --noEmit",
+    "test": "tsx --test tests/unit/*.test.ts tests/scenarios/*.test.ts",
+    "check": "npm run typecheck && npm test && npm run build"
+  },
+  "dependencies": {
+    "dotenv": "18.0.7",
+    "mineflayer": "4.39.0",
+    "mineflayer-pathfinder": "2.4.5",
+    "zod": "4.6.5"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}
