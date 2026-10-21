@@ -1,8 +1,8 @@
-# Minecraft Ajanlarında Graf Hafızası ve Etkileşimli Öğrenme
+# Minecraft Ajanlarında Graf Hafızası ve Etkileşimli Öğrenme — Uygulama Paketi
 
 Minecraft Java Edition ortamında çalışan Mineflayer tabanlı yoldaş ajanın TypeScript / Node.js kaynak kodlarını, yapılandırma şemalarını ve birim/senaryo testlerini içerir.
 
-**Mevcut durum:** yapılandırma yükleme/doğrulama, model yanıt biçimi, temel veri ve beceri sözleşmeleri hazırdır. Mineflayer bağlantısı, görüş filtresi, beceri yürütme, Ollama istemcisi, kalıcı hafıza, M0–M2 arama, F0–F1 öğrenme ve deney koşucusu henüz uygulanmadı. Başlangıç komutu yalnızca iskeleti kontrol eder; ölçülmüş sonuç veya eğitilmiş politika yoktur.
+**Mevcut durum:** Yapılandırma yükleme/doğrulama, Mineflayer bağlantı ve yaşam döngüsü yönetimi, görüş hattı (`LoS`) filtresi, konuşma ve oyuncu onay akışı, beş izinli beceri yürütücüsü, Ollama istemcisi ve şema doğrulayıcı, eklemeli JSONL / atomik JSON depolama katmanı, `M0`–`M1`–`M2` hafıza getirme yöntemleri, `F0`–`F1` bağlamsal bandit öğrenme modülü ve deney koşucuları birim ve senaryo testleriyle (`125` test) birlikte uygulanmıştır. Canlı oyun koşularına dayalı nihai deney ölçümleri henüz yürütülmemiştir.
 
 ## Kurulum
 
@@ -26,37 +26,35 @@ project/
   src/
     config/                Şemalar ve salt okunur başlangıç yükleyicisi
     domain/                Ortak kimlik, varlık, ilişki ve kanıt tipleri
-    bot/                   Mineflayer bağlantısı ve oyuncu sahipliği (plan)
-    observation/           Mesafe ve görüş hattı filtreleri (plan)
-    conversation/          Son altı mesaj ve onay akışı (plan)
-    skills/                Beş izinli beceri, iptal ve sonuç kontrolü (plan)
-    llm/                   Yanıt şeması; Ollama ve embedding bağlantısı (plan)
-    memory/                Aday, doğrulama, ortak kayıt güncelleme (plan)
-      retrieval/           M0, M1 ve M2 (plan)
-      graph/               Kanıtlı varlık-ilişki grafı (plan)
-    learning/              Otomatik geri bildirim, F0/F1, eğitim (plan)
-    experiments/           Ayrı deney koşucuları ve ölçümler (plan)
-    storage/               Eklemeli günlük / atomik dosya işlemleri (plan)
-    agent/                 Güvenlik kontrolleri ve orkestrasyon (plan)
-    main.ts                Bağlantı açmayan başlangıç kontrolü
+    bot/                   Mineflayer bağlantısı, yaşam döngüsü ve oyuncu sahipliği
+    observation/           Mesafe ve görüş hattı (LoS) filtreleri
+    conversation/          Son altı mesaj, aday çıkarımı ve onay akışı
+    skills/                Beş izinli beceri, iptal ve sonuç kontrolü
+    llm/                   Yanıt şeması, doğrulayıcı, Ollama ve embedding bağlantısı
+    memory/                Aday, doğrulama ve ortak kayıt güncelleme
+      retrieval/           M0, M1 ve M2 hafıza getirme modülleri
+      graph/               Kanıtlı varlık-ilişki grafı ve 2-adım gezinim
+    learning/              Otomatik geri bildirim, F0/F1 ve bağlamsal bandit eğitimi
+    experiments/           Ayrı deney koşucuları ve metrik hesaplamaları
+    storage/               Eklemeli JSONL günlükleri ve atomik JSON işlemleri
+    agent/                 Güvenlik kontrolleri (guards) ve orkestrasyon
+    main.ts                Yapılandırma ve sistem doğrulama giriş noktası
   data/
-    memory/                Boş çalışma günlükleri ve eğitilmemiş politika
+    memory/                Çalışma günlükleri ve politika dosyası
     datasets/              Eğitim/geliştirme/test adayları için ayrı alanlar
     snapshots/             Deneylerin ortak doğrulanmış hafıza kopyaları
     runs/                  Koşu bilgileri, sürümler ve yapılandırma özetleri
   experiments/
-    scenarios/             S1–S4 taslak senaryo tanımları
+    scenarios/             S1–S4 senaryo tanımları
     worlds/                Tekrar üretilebilir Minecraft dünya kopyaları
     answer-keys/           Yalnızca değerlendiricinin okuyacağı cevap anahtarları
-  tests/                   Birim ve küçük başlangıç senaryosu kontrolleri
+  tests/                   Birim ve tekrar üretilebilir senaryo testleri
   docs/                    Mimari, kaynak eşlemesi ve geliştirme sırası
-  output/                  Gelecekteki ham günlük ve sonuçlar
+  output/                  Ham günlük ve sonuç çıktıları
 ```
 
 ## Sınırlar
 
 M0 güncel durum ve son altı mesajı kullanır. M1 ve M2 aynı doğrulanmış kayıt, embedding modeli ve 700 token bütçesini paylaşır. M2 aynı aramadan başlayıp en fazla iki ilişki adımı ilerler. S1–S4 × M0–M2 × üç tekrar = 36 **planlanan** değerlendirme; F0–F1 testi ayrıdır. Model adları ve sürümleri ön testlerden sonra sabitlenecek.
 
-`data/memory` üst depodaki boş başlangıç dosyalarından alınmıştır. Bu klasör uygulamanın gelecekteki çalışma alanıdır; üst klasördeki dosyalar değiştirilmedi. JSONL günlükleri eklemeli olacak; güncel JSON görünümleri geçici dosya ve atomik yeniden adlandırmayla yazılacak. `policy.json` sadece eğitim komutunca değiştirilebilecek. Depolama ve eğitim komutları henüz yoktur.
-
-Model yanıt şeması; gerçek oyuncu onayını, görüş hattını veya dayanakların doğruluğunu tek başına kanıtlamaz. Bu kontroller yürütme katmanında ayrıca uygulanmadan oyun becerileri etkinleştirilmemeli. Kaynak kodda model çıktısını çalıştıran bir yol bulunmaz.
+`data/memory` çalışma alanı içindeki JSONL günlükleri eklemeli olarak yazılır; güncel JSON görünümleri geçici dosya ve atomik yeniden adlandırmayla güncellenir. `policy.json` sadece eğitim komutunca değiştirilir; çıkarım ve değerlendirme sırasında salt okunurdur. Kaynak kodda model çıktısını kod veya kabuk komutu olarak çalıştıran bir yol bulunmaz.
