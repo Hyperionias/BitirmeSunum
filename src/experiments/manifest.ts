@@ -292,7 +292,7 @@ export function createSharedVerifiedSnapshot(): {
 }
 
 /**
- * Ajanın görebildiği senaryo tanımları (Cevap anahtarı ve gizli dünya verisi İÇERMEZ).
+ * Ajanin gorebildigi senaryo tanimlari (Cevap anahtari ve gizli dunya verisi ICERMEZ).
  */
 export function getScenarioDefinitions(): Readonly<Record<ExperimentScenarioId, ScenarioDefinition>> {
   return {
@@ -389,8 +389,8 @@ export function getScenarioDefinitions(): Readonly<Record<ExperimentScenarioId, 
 }
 
 /**
- * Yalnızca değerlendirici (Evaluator) tarafından kullanılan cevap anahtarları.
- * GÜVENLİK KURALI: Ajan veya hafıza yöneticisi bu fonksiyona erişemez.
+ * Yalnizca degerlendirici (Evaluator) tarafindan kullanilan cevap anahtarlari.
+ * GUVENLIK KURALI: Ajan veya hafiza yoneticisi bu fonksiyona erisemez.
  */
 export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, ScenarioAnswerKey>> {
   return {

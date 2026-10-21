@@ -1,3 +1,13 @@
+/**
+ * retrieval.test.ts - M0, M1 ve M2 hafiza getirme mekanizmalari birim testleri.
+ *
+ * Bu dosya src/memory/retrieval/ altindaki getirme yontemlerini test eder:
+ *   - budget.ts (packWithinBudget): Token butcesi sinirlandirmasi (varsayilan 700 token).
+ *   - m0.ts (buildM0RetrievalContext): Yalnizca bot durumu ve son iletileri iceren sifir hafiza modu.
+ *   - m1-vector.ts (retrieveM1Entities): Vektor benzerligiyle dogrulanmis varlik arama.
+ *   - m2-graph.ts (retrieveM2Graph): Vektor tohumlarindan baslayip 2 adim iliski tarayan kanitli graf arama.
+ */
+
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { Entity, Relation } from '../../src/domain/types.js';
@@ -8,6 +18,7 @@ import { retrieveM2Graph } from '../../src/memory/retrieval/m2-graph.js';
 import { GraphStore } from '../../src/memory/graph/graph-store.js';
 
 describe('Retrieval Tests (M0, M1, M2)', () => {
+  // Testler icin ornek varliklar ve iliskiler.
   const e1: Entity = {
     entity_id: 'ent_oak',
     type: 'resource',
@@ -44,6 +55,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   };
 
   describe('Budget Packer', () => {
+    // Belirlenen token butcesini asan ogelerin sinirda kesildigini dogrular.
     it('700 token sınırını aşan kayıtları sınırda keser', () => {
       const items = Array.from({ length: 50 }, (_, i) => `Bu çok uzun bir kayıt metnidir ve bütçeyi doldurmalıdır. Kayıt #${i}`);
       const packed = packWithinBudget(items, x => x, 100);
@@ -55,6 +67,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   });
 
   describe('M0 Retriever', () => {
+    // M0 modunda kalici kayitlarin getirilmedigini, yalnizca durum ve iletilerin dondugunu test eder.
     it('kalıcı kayıt okumaz, yalnızca bot durumu ve son konuşma mesajlarını döner', () => {
       const botState = { world_id: 'w1', dimension: 'overworld', position: { x: 0, y: 64, z: 0 } };
       const messages = ['Merhaba bot', 'Odun toplayalım'];
@@ -66,8 +79,9 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   });
 
   describe('M1 Vector Retriever', () => {
+    // Vektor benzerligine gore en yuksek skorlu varliklarin sirayla getirildigini dogrular.
     it('vektör benzerliğine göre sıralar ve kanıt kimliklerini korur', () => {
-      // e1 sorgu vektörüne çok benzer (aynı yön), e2 dik
+      // e1 sorgu vektorune cok benzer (ayni yon), e2 ise diktir.
       const queryEmb = new Float32Array([1, 0, 0]);
       const emb1 = new Float32Array([0.9, 0.1, 0]);
       const emb2 = new Float32Array([0.1, 0.9, 0]);
@@ -79,7 +93,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
 
       const result = retrieveM1Entities(queryEmb, [e2, e1], embeddings, 700);
 
-      // e1 daha yüksek benzerlikte olmalı
+      // e1 daha yuksek benzerlikte oldugu icin ilk sirada yer almalidir.
       assert.equal(result.retrievedEntities[0]?.entity_id, 'ent_oak');
       assert.ok(result.evidenceIds.includes('evt_1'));
       assert.ok(result.totalTokens <= 700);
@@ -87,10 +101,11 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   });
 
   describe('M2 Graph Retriever', () => {
+    // M1 tohum varligindan baslayip graf uzerinden 2 adim komsularin ve kanitlarin getirildigini test eder.
     it('M1 seed varlıklarından başlayarak 2 adım komşuları ve ilişkileri getirir', () => {
       const queryEmb = new Float32Array([1, 0, 0]);
-      const emb1 = new Float32Array([1, 0, 0]); // e1 matches
-      const emb2 = new Float32Array([0, 1, 0]); // e2 doesn't match query, but is connected to e1
+      const emb1 = new Float32Array([1, 0, 0]); // e1 sorgu ile eslesir.
+      const emb2 = new Float32Array([0, 1, 0]); // e2 sorgu ile eslesmez ama e1'e baglidir.
 
       const embeddings = new Map<string, Float32Array>([
         ['ent_oak', emb1],
@@ -101,11 +116,11 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
 
       const result = retrieveM2Graph(queryEmb, graph, embeddings, 1, 2, 700);
 
-      // e1 seed olarak seçilmeli
+      // e1 seed varlik olarak secilmelidir.
       assert.equal(result.seedEntities.length, 1);
       assert.equal(result.seedEntities[0]?.entity_id, 'ent_oak');
 
-      // Graf üzerinden e2 ve r1 ilişkisi taranmalı
+      // Graf uzerinden e2 varligi ve r1 iliskisi taranmalidir.
       const graphEntityIds = result.graphEntities.map(e => e.entity_id);
       assert.ok(graphEntityIds.includes('ent_oak'));
       assert.ok(graphEntityIds.includes('ent_chest'));
@@ -113,7 +128,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
       assert.equal(result.traversedRelations.length, 1);
       assert.equal(result.traversedRelations[0]?.relation_id, 'rel_1');
 
-      // Tüm kanıt kimlikleri toplanmalı
+      // Tum dayanak kanit kimlikleri eksiksiz toplanmalidir.
       assert.ok(result.evidenceIds.includes('evt_1'));
       assert.ok(result.evidenceIds.includes('evt_2'));
       assert.ok(result.evidenceIds.includes('evt_rel_1'));

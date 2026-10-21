@@ -19,7 +19,7 @@ import { appConfigSchema, experimentConfigSchema } from './schema.js';
 // Deponun kok dizinini bu modulun konumundan turetir.
 export const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
 
-// Salt okunur başlangıç kontrolü; bot veya model bağlantısı açmaz.
+// Salt okunur baslangic kontrolu; bot veya model baglantisi acmaz.
 export async function loadConfiguration(
   env: NodeJS.ProcessEnv = process.env,
   root = projectRoot,

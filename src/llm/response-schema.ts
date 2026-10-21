@@ -7,7 +7,7 @@
  */
 import { z } from 'zod';
 
-// Şema sadece biçimi doğrular. Onay ve dayanakların gerçekliği orkestratörde ayrıca kontrol edilmeli.
+// Sema sadece bicimi dogrular. Onay ve dayanaklarin gercekligi orkestratorde ayrica kontrol edilmeli.
 // Olay kimligi evt_ on ekiyle baslamalidir.
 const eventId = z.string().regex(/^evt_.+$/);
 // Aday kimligi cand_ on ekiyle baslamalidir.

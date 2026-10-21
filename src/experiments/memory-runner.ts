@@ -256,7 +256,7 @@ export class MemoryRunner {
 
       const startPerf = performance.now();
 
-      // 1. M0 / M1 / M2 bağlam oluşturma (aynı doğrulanmış anlık görüntü ve 700 token bütçesi)
+      // 1. M0 / M1 / M2 baglam olusturma (ayni dogrulanmis anlik goruntu ve 700 token butcesi)
       const initialPos: Position = scenarioDef.routeWaypoints[0] ?? { x: 0, y: 64, z: 0 };
       const recentSlice = scenarioDef.recentMessages.slice(-run.recentMessages);
       const m0Context = buildM0RetrievalContext(
@@ -314,7 +314,7 @@ export class MemoryRunner {
 
       const latencyMs = Math.max(0.1, Number((performance.now() - startPerf).toFixed(3)));
 
-      // Beceri yürütücüsü varsa doğrula
+      // Beceri yurutucusu varsa dogrula
       let skillSuccess = response.action !== 'none' ? 1 : 0;
       if (this.config.skillExecutor && response.action !== 'none') {
         const execRes = await this.config.skillExecutor.execute(response, {
@@ -327,7 +327,7 @@ export class MemoryRunner {
         skillSuccess = execRes.status === 'verified_success' ? 1 : 0;
       }
 
-      // Dayanak doğrulaması: Yanıttaki tüm kanıt kimlikleri gerçekten getirilen kanıtlar içinde mi?
+      // Dayanak dogrulamasi: Yanittaki tum kanit kimlikleri gercekten getirilen kanitlar icinde mi?
       const grounded = response.evidence_ids.every((id) =>
         retrievedEvidenceIds.includes(id as EventId),
       );

@@ -37,9 +37,9 @@ export function formatRelationSummary(relation: Relation, graph: GraphStore): st
 }
 
 /**
- * M2 kanıtlı graf araması:
- * M1 vektör aramasının en yüksek skorlu seed varlıklarından başlar,
- * graf üzerinden en fazla 2 adım ilerler ve ortak 700 token bütçesine göre paketler.
+ * M2 kanitli graf aramasi:
+ * M1 vektor aramasinin en yuksek skorlu seed varliklarindan baslar,
+ * graf uzerinden en fazla 2 adim ilerler ve ortak 700 token butcesine gore paketler.
  */
 export function retrieveM2Graph(
   queryEmbedding: Float32Array,
@@ -51,16 +51,16 @@ export function retrieveM2Graph(
 ): M2RetrievalResult {
   const allEntities = graph.getAllEntities();
 
-  // 1. Adım: M1 vektör araması ile tohum (seed) varlıkları belirle
+  // 1. Adim: M1 vektor aramasi ile tohum (seed) varliklari belirle
   const m1Result = retrieveM1Entities(queryEmbedding, allEntities, entityEmbeddings, budgetTokens);
   // M1 sonucunun en ust seedTopK varligini tohum olarak secer.
   const seedEntities = m1Result.retrievedEntities.slice(0, seedTopK);
   const seedIds = seedEntities.map(e => e.entity_id);
 
-  // 2. Adım: En fazla 2 adım graf taraması
+  // 2. Adim: En fazla 2 adim graf taramasi
   const traversal = traverseGraph(graph, seedIds, maxHops, 20);
 
-  // 3. Adım: Tohum varlıkları, komşuları ve ilişkileri 700 token bütçesinde paketle
+  // 3. Adim: Tohum varliklari, komsulari ve iliskileri 700 token butcesinde paketle
   // Paketlenecek ogeleri varlik ya da iliski olarak tek tipte toplar.
   type PackItem = { type: 'entity'; data: Entity } | { type: 'relation'; data: Relation };
   const itemsToPack: PackItem[] = [];

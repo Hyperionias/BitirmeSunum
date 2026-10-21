@@ -17,12 +17,12 @@ export class FixedPolicy {
 
   // Adayi sabit kurallara gore degerlendirir ve guvenli varsayilan onayla karar verir.
   /**
-   * F0 Sabit Kurallı Politika:
-   * 1. Doğrudan onay ("bunu hatırla") ifadesi varsa -> ask_confirmation
-   * 2. Oyuncunun adlandırdığı konum (player_named_location) -> ask_confirmation
-   * 3. Sandık içeren konum (contains_chest) -> ask_confirmation
-   * 4. Görevle ilgili ve yüksek yenilikteki kaynak -> ask_confirmation
-   * 5. Diğer tüm sıradan/mükerrer durumlarda -> skip_candidate
+   * F0 Sabit Kuralli Politika:
+   * 1. Dogrudan onay ("bunu hatirla") ifadesi varsa -> ask_confirmation
+   * 2. Oyuncunun adlandirdigi konum (player_named_location) -> ask_confirmation
+   * 3. Sandik iceren konum (contains_chest) -> ask_confirmation
+   * 4. Gorevle ilgili ve yuksek yenilikteki kaynak -> ask_confirmation
+   * 5. Diger tum siradan/mukerrer durumlarda -> skip_candidate
    */
   decide(candidate: MemoryCandidate): PolicyAction {
     if (candidate.policy_action === 'direct_approve' || isDirectApproval(candidate.summary)) {

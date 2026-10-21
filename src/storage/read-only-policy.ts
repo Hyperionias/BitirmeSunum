@@ -50,7 +50,7 @@ export class PolicyStorageManager {
       );
     }
 
-    // Dondurulmuş politika eğitim kipinde dahi değiştirilemez
+    // Dondurulmus politika egitim kipinde dahi degistirilemez
     const current = await this.loadPolicy().catch(() => null);
     // Yeni veya mevcut durum dondurulmussa yazma engellenir.
     if (current?.frozen || policy.frozen) {

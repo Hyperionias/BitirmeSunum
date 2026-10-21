@@ -175,7 +175,7 @@ export class CompanionOrchestrator {
     const trimmed = messageText.trim();
     const memoryMode = this.config.memory_mode;
 
-    // 1. Öncelikli "stop" kontrolü: Hareketi ve bekleyen görevleri derhal durdurur.
+    // 1. Oncelikli "stop" kontrolu: Hareketi ve bekleyen gorevleri derhal durdurur.
     if (/^(dur|stop|iptal et|bekle)$/i.test(trimmed)) {
       this.lifecycle.cancelActiveSkill('Oyuncu durdurma komutu verdi.');
       await this.skillExecutor.stop();
@@ -190,7 +190,7 @@ export class CompanionOrchestrator {
       };
     }
 
-    // 2. Bekleyen hafıza adayı için onay / ret yanıtı kontrolü
+    // 2. Bekleyen hafiza adayi icin onay / ret yaniti kontrolu
     if (memoryMode !== 'M0' && this.confirmations.hasPending()) {
       const confResult = this.confirmations.handlePlayerResponse(playerName, trimmed);
       if (confResult.status === 'approved' && confResult.candidate) {
@@ -228,14 +228,14 @@ export class CompanionOrchestrator {
       }
     }
 
-    // 3. Mesajı son 6 konuşma penceresine ekle
+    // 3. Mesaji son 6 konusma penceresine ekle
     const msgEntry = this.recentMessages.addMessage({
       sender: 'player',
       text: trimmed,
       position: playerPosition,
     });
 
-    // 4. Hafıza adayı çıkarımı ve politika kararı (yalnızca M1 / M2 kiplerinde)
+    // 4. Hafiza adayi cikarimi ve politika karari (yalnizca M1 / M2 kiplerinde)
     let extractedCandidate: MemoryCandidate | undefined;
     let suggestedPolicyAction: PolicyAction | 'direct_approve' | undefined;
 
@@ -278,7 +278,7 @@ export class CompanionOrchestrator {
       }
     }
 
-    // 5. Hafıza getirme (M0 / M1 / M2) - Ortak 700 token bütçesi
+    // 5. Hafiza getirme (M0 / M1 / M2) - Ortak 700 token butcesi
     const botState = this.world.getBotState();
     const m0Context = buildM0RetrievalContext(botState, this.recentMessages);
 
@@ -317,7 +317,7 @@ export class CompanionOrchestrator {
       }
     }
 
-    // 6. Model yanıtı üretimi ve Guard kontrolleri
+    // 6. Model yaniti uretimi ve Guard kontrolleri
     const rawModelOutput = await this.model.generateResponse({
       memoryMode,
       playerMessage: trimmed,
@@ -353,7 +353,7 @@ export class CompanionOrchestrator {
 
     const validResponse = guardCheck.sanitizedResponse;
 
-    // 7. İzinli beceri yürütmesi
+    // 7. Izinli beceri yurutmesi
     let skillResult: SkillResult | undefined;
     if (validResponse.action !== 'none') {
       const baseContext = this.lifecycle.createSkillContext(this.config.skills.timeout_ms, true);

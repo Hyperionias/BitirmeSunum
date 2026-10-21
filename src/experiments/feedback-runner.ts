@@ -112,14 +112,14 @@ export class FeedbackRunner {
       return inference;
     }
 
-    // Bellek içi geçici eğitim (yalnızca train ve development kümeleriyle; test kümesi hariç!)
+    // Bellek ici gecici egitim (yalnizca train ve development kumeleriyle; test kumesi haric!)
     const seed = this.config.seed ?? this.config.experimentConfig.random_seed;
     const dummyStorage = {
       loadPolicy: async () => {
         throw new Error('No file');
       },
       savePolicy: async () => {
-        // Test ortamında dosya yazımı atlanır
+        // Test ortaminda dosya yazimi atlanir
       },
     } as unknown as PolicyStorageManager;
 
@@ -181,7 +181,7 @@ export class FeedbackRunner {
       let correctlySkippedUnimportant = 0;
       let askCount = 0;
 
-      // Değerlendirme YALNIZCA dondurulmuş 20 test adayı üzerinde yapılır; politika güncellenmez!
+      // Degerlendirme YALNIZCA dondurulmus 20 test adayi uzerinde yapilir; politika guncellenmez!
       for (const item of testSet) {
         const action: PolicyAction =
           method === 'F0'

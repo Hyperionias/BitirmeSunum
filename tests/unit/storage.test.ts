@@ -1,3 +1,13 @@
+/**
+ * storage.test.ts - Depolama yardimcilari ve politika erisim denetimi birim testleri.
+ *
+ * Bu dosya src/storage/ altindaki modulleri test eder:
+ *   - append-jsonl.ts (appendJsonlRecord, readJsonlRecords): Satir satir eklemeli JSONL kaydi ve okumasi.
+ *   - atomic-json.ts (writeAtomicJson, readJsonFile): Gecici dosyali atomik JSON yazimi ve guvenli okuma.
+ *   - read-only-policy.ts (PolicyStorageManager): Politikanin test/cikarim sirasinda salt okunur kalmasi,
+ *     dondurulmus politikanin egitimde bile degistirilememesi.
+ */
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { rm } from 'node:fs/promises';
@@ -8,6 +18,7 @@ import { appendJsonlRecord, readJsonlRecords } from '../../src/storage/append-js
 import { readJsonFile, writeAtomicJson } from '../../src/storage/atomic-json.js';
 import { PolicyStorageManager, PolicyAccessError, type BanditPolicyState } from '../../src/storage/read-only-policy.js';
 
+// appendJsonlRecord fonksiyonunun kayitlari satir satir ekledigini ve sirayla okudugunu dogrular.
 test('appendJsonlRecord: satır satır ekler ve sırayla okur', async () => {
   const tempFile = join(tmpdir(), `test_${randomUUID()}.jsonl`);
   try {
@@ -23,6 +34,7 @@ test('appendJsonlRecord: satır satır ekler ve sırayla okur', async () => {
   }
 });
 
+// writeAtomicJson fonksiyonunun gecici dosya uzerinden atomik yazim yaptigini ve okundugunu test eder.
 test('writeAtomicJson: veriyi atomik yazar ve okur', async () => {
   const tempFile = join(tmpdir(), `test_${randomUUID()}.json`);
   try {
@@ -35,6 +47,7 @@ test('writeAtomicJson: veriyi atomik yazar ve okur', async () => {
   }
 });
 
+// PolicyStorageManager sinifinin salt okunurluk kuralini ve dondurulmus politika korumasini uyguladigini dogrular.
 test('PolicyStorageManager: salt okunurluk kuralını ve dondurmayı uygular', async () => {
   const tempFile = join(tmpdir(), `policy_${randomUUID()}.json`);
   const initialPolicy: BanditPolicyState = {
@@ -56,11 +69,11 @@ test('PolicyStorageManager: salt okunurluk kuralını ve dondurmayı uygular', a
     await writeAtomicJson(tempFile, initialPolicy);
     const manager = new PolicyStorageManager(tempFile);
 
-    // 1. Okuma başarılı olmalı
+    // 1. Okuma basarili olmali.
     const loaded = await manager.loadPolicy();
     assert.equal(loaded.policy_version, '0.1.0');
 
-    // 2. Çıkarım (inference) ve test sırasında yazma engellenmeli
+    // 2. Cikarim (inference) ve test sirasinda yazma engellenmeli.
     await assert.rejects(
       async () => manager.savePolicy(loaded, 'inference'),
       PolicyAccessError,
@@ -70,14 +83,14 @@ test('PolicyStorageManager: salt okunurluk kuralını ve dondurmayı uygular', a
       PolicyAccessError,
     );
 
-    // 3. Yalnızca eğitim sırasında yazılabilmeli
+    // 3. Yalnizca egitim sirasinda yazilabilmeli.
     const updated = { ...loaded, trained: true, training_examples: 10 };
     await manager.savePolicy(updated, 'training');
     const reloaded = await manager.loadPolicy();
     assert.equal(reloaded.trained, true);
     assert.equal(reloaded.training_examples, 10);
 
-    // 4. Dondurulmuş politika eğitim tarafından dahi güncellenememeli
+    // 4. Dondurulmus politika egitim tarafindan dahi guncellenememeli.
     const frozenPolicy = { ...reloaded, frozen: true };
     await assert.rejects(
       async () => manager.savePolicy(frozenPolicy, 'training'),

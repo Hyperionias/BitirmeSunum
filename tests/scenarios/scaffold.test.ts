@@ -10,7 +10,7 @@ import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 import { loadConfiguration, projectRoot } from '../../src/config/load.js';
 
-// Oyun deneyi değil: aynı girdiyle başlangıç ve deney planının tekrar üretilebilirlik kontrolü.
+// Oyun deneyi degil: ayni girdiyle baslangic ve deney planinin tekrar uretilebilirlik kontrolu.
 // Ayni girdiyle yapilandirmanin ve deney planinin tekrar uretilebilirligini kontrol eder.
 test('Tekrar üretilebilir başlangıç, 36 koşu planı ve ayrı politika deneyi', async () => {
   const policyPath = join(projectRoot, 'data/memory/policy.json');

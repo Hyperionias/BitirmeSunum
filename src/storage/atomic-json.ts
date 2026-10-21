@@ -9,8 +9,8 @@ import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Atomik JSON yazımı: Önce geçici bir .tmp dosyasına yazar,
- * ardından işletim sistemi düzeyinde atomik `rename` ile hedef dosyanın üzerine taşır.
+ * Atomik JSON yazimi: Once gecici bir .tmp dosyasina yazar,
+ * ardindan isletim sistemi duzeyinde atomik `rename` ile hedef dosyanin uzerine tasir.
  */
 export async function writeAtomicJson<T>(filePath: string, data: T): Promise<void> {
   // Hedef dizin yoksa once olustur.
@@ -25,7 +25,7 @@ export async function writeAtomicJson<T>(filePath: string, data: T): Promise<voi
 }
 
 /**
- * JSON dosyasını güvenli şekilde okur; dosya yoksa varsayılan değeri döner.
+ * JSON dosyasini guvenli sekilde okur; dosya yoksa varsayilan degeri doner.
  */
 export async function readJsonFile<T>(filePath: string, defaultValue?: T): Promise<T> {
   try {

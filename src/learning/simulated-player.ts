@@ -41,7 +41,7 @@ export class SimulatedPlayer {
 
   // Onem etiketine ve secilen eyleme gore odul ve oyuncu yanitini belirler.
   /**
-   * Hafıza adayı ve politikanın seçtiği eyleme göre simüle edilmiş geri bildirim üretir.
+   * Hafiza adayi ve politikanin sectigi eyleme gore simule edilmis geri bildirim uretir.
    */
   evaluateCandidate(
     candidate: MemoryCandidate,

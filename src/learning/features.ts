@@ -21,7 +21,7 @@ export const DIRECT_APPROVAL_PHRASES: readonly string[] = [
 
 // Kucuk harfe cevirip bosluklari kirptiktan sonra ifade icerigini arar.
 /**
- * Metin içinde doğrudan onay (direct approval) ifadesi olup olmadığını kontrol eder.
+ * Metin icinde dogrudan onay (direct approval) ifadesi olup olmadigini kontrol eder.
  */
 export function isDirectApproval(
   text: string,
@@ -33,8 +33,8 @@ export function isDirectApproval(
 
 // Ozellikleri ':' ile birlestirerek kararli bir baglam anahtari uretir.
 /**
- * Aday özelliklerinden ayrık (discrete) bir bağlam anahtarı çıkarır.
- * Tabular bandit bu anahtarı Q tablosunda indis olarak kullanır.
+ * Aday ozelliklerinden ayrik (discrete) bir baglam anahtari cikarir.
+ * Tabular bandit bu anahtari Q tablosunda indis olarak kullanir.
  */
 export function extractContextKey(features: CandidateFeatures): string {
   const type = features.candidate_type;

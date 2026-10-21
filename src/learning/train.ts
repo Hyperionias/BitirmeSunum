@@ -31,8 +31,8 @@ export interface TrainingOptions {
 
 // Egitim dongusunu yurutur, gelistirme puanini hesaplar ve politikayi kaydeder.
 /**
- * Tabular contextual bandit için eğitim döngüsünü yürütür ve politikayı kaydeder.
- * GÜVENLİK KURALI: Test verisi asla eğitime veya parametre ayarına dahil edilemez.
+ * Tabular contextual bandit icin egitim dongusunu yurutur ve politikayi kaydeder.
+ * GUVENLIK KURALI: Test verisi asla egitime veya parametre ayarina dahil edilemez.
  */
 export async function trainBanditPolicy(
   trainingData: readonly LabeledCandidate[],
@@ -40,7 +40,7 @@ export async function trainBanditPolicy(
   policyStorage: PolicyStorageManager,
   options: TrainingOptions = {},
 ): Promise<TrainingResult> {
-  // 1. Güvenlik Denetimi: Test verisi sızıntısını engelle
+  // 1. Guvenlik Denetimi: Test verisi sizintisini engelle
   const hasTestLeakage = trainingData.some((d) => d.split === 'test') || developmentData.some((d) => d.split === 'test');
   if (hasTestLeakage) {
     throw new Error('GÜVENLİK İHLALİ: Test verisi eğitim veya geliştirme kümesine dahil edilemez!');
@@ -51,7 +51,7 @@ export async function trainBanditPolicy(
   const bandit = new ContextualBandit(options.hyperparameters);
   const player = new SimulatedPlayer();
 
-  // 2. Eğitim Döngüsü
+  // 2. Egitim Dongusu
   for (let ep = 0; ep < episodes; ep++) {
     for (const item of trainingData) {
       const action = bandit.selectAction(item.candidate, true);
@@ -67,10 +67,10 @@ export async function trainBanditPolicy(
     }
   }
 
-  // 3. Geliştirme (Validation) Kümesinde Açgözlü Değerlendirme
+  // 3. Gelistirme (Validation) Kumesinde Acgozlu Degerlendirme
   let totalDevReward = 0;
   for (const item of developmentData) {
-    const action = bandit.selectAction(item.candidate, false); // Keşif kapalı (açgözlü)
+    const action = bandit.selectAction(item.candidate, false); // Kesif kapali (acgozlu)
     const feedback = player.evaluateCandidate(
       item.candidate,
       action,
@@ -83,7 +83,7 @@ export async function trainBanditPolicy(
   // Gelistirme verisi yoksa puan sifir kabul edilir.
   const avgDevScore = developmentData.length > 0 ? totalDevReward / developmentData.length : 0;
 
-  // 4. Politika Durumunu Hazırla ve SADECE Eğitim Kipinde Kaydet
+  // 4. Politika Durumunu Hazirla ve SADECE Egitim Kipinde Kaydet
   const trainedPolicyState: BanditPolicyState = {
     schema_version: '1.0',
     policy_version: policyVersion,

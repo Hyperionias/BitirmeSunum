@@ -61,8 +61,8 @@ export function formatEntitySummary(entity: Entity): string {
 }
 
 /**
- * M1 vektör araması: Doğrulanmış varlıkların gömme vektörleri ile sorgu benzerliğini hesaplar,
- * en yüksek benzerliğe göre sıralar ve 700 token bütçesine göre paketler.
+ * M1 vektor aramasi: Dogrulanmis varliklarin gomme vektorleri ile sorgu benzerligini hesaplar,
+ * en yuksek benzerlige gore siralar ve 700 token butcesine gore paketler.
  */
 export function retrieveM1Entities(
   queryEmbedding: Float32Array,
@@ -79,7 +79,7 @@ export function retrieveM1Entities(
     scored.push({ entity, similarity: sim });
   }
 
-  // Benzerliğe göre azalan sıralama
+  // Benzerlige gore azalan siralama
   scored.sort((a, b) => b.similarity - a.similarity);
 
   // Sirali adaylari token butcesine sigdiracak sekilde paketler.

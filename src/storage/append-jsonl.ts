@@ -12,8 +12,8 @@ import { dirname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 
 /**
- * Eklemeli JSONL dosyalarına satır başına tek ve geçerli bir JSON nesnesi ekler.
- * Mevcut satırları kesinlikle silmez veya sessizce değiştirmez.
+ * Eklemeli JSONL dosyalarina satir basina tek ve gecerli bir JSON nesnesi ekler.
+ * Mevcut satirlari kesinlikle silmez veya sessizce degistirmez.
  */
 export async function appendJsonlRecord<T extends object>(filePath: string, record: T): Promise<void> {
   // Hedef dizin yoksa once olustur; recursive bayragi ara dizinleri de acar.
@@ -25,7 +25,7 @@ export async function appendJsonlRecord<T extends object>(filePath: string, reco
 }
 
 /**
- * JSONL dosyasındaki tüm satırları sırayla okur ve ayrıştırır.
+ * JSONL dosyasindaki tum satirlari sirayla okur ve ayristirir.
  */
 export async function readJsonlRecords<T>(filePath: string): Promise<T[]> {
   try {

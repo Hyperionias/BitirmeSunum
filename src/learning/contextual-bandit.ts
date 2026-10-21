@@ -42,7 +42,7 @@ export interface ContextQValues {
 
 // Tekrarlanabilir rastgelelik icin dogrusal kongruens ureteci (LCG).
 /**
- * Tekrarlanabilir deneyler için deterministik LCG PRNG
+ * Tekrarlanabilir deneyler icin deterministik LCG PRNG
  */
 export class DeterministicRandom {
   private state: number;
@@ -108,8 +108,8 @@ export class ContextualBandit {
 
   // Aday icin eylem secer; dogrudan onay varsa onay, aksi halde epsilon-greedy.
   /**
-   * Epsilon-greedy eylem seçimi.
-   * explore: false olduğunda tamamen açgözlü (greedy) seçim yapar (test/çıkarım kipi).
+   * Epsilon-greedy eylem secimi.
+   * explore: false oldugunda tamamen acgozlu (greedy) secim yapar (test/cikarim kipi).
    */
   selectAction(candidate: MemoryCandidate, explore = true): PolicyAction {
     if (candidate.policy_action === 'direct_approve' || isDirectApproval(candidate.summary)) {
@@ -128,14 +128,14 @@ export class ContextualBandit {
     } else if (entry.skip_candidate > entry.ask_confirmation) {
       return 'skip_candidate';
     } else {
-      // Başlangıçta eşitlik durumunda bilgi güvenliği için onay sor
+      // Baslangicta esitlik durumunda bilgi guvenligi icin onay sor
       return 'ask_confirmation';
     }
   }
 
   // Secilen eylem icin Q degerini artimsal ortalama ile gunceller.
   /**
-   * Q değerini artımsal ortalama ile günceller:
+   * Q degerini artimsal ortalama ile gunceller:
    * Q(c, a) <- Q(c, a) + (1 / N(c, a)) * (reward - Q(c, a))
    */
   update(candidate: MemoryCandidate, action: PolicyAction, reward: number): void {

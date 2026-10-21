@@ -75,8 +75,8 @@ export interface ComparisonReport {
 }
 
 /**
- * Ajan yanıtını yalnızca Evaluator katmanında bulunan cevap anahtarıyla karşılaştırır.
- * Gizli dünya koordinatlarının sızıp sızmadığını denetler.
+ * Ajan yanitini yalnizca Evaluator katmaninda bulunan cevap anahtariyla karsilastirir.
+ * Gizli dunya koordinatlarinin sizip sizmadigini denetler.
  */
 export function evaluateAgentResponseAgainstKey(
   scenario: ExperimentScenarioId,
@@ -97,15 +97,19 @@ export function evaluateAgentResponseAgainstKey(
       ? matchedKeywords / answerKey.expectedReplyKeywords.length
       : 1;
 
-  // Dayanak hassasiyeti: Yanıttaki tüm kanıt kimlikleri gerçekten getirilen kanıtlar içinde mi?
+  // Dayanak hassasiyeti: Yanittaki tum kanit kimlikleri gercekten getirilen kanitlar icinde mi?
   const allGrounded = response.evidence_ids.every((id) =>
     retrievedEvidenceIds.includes(id as EventId),
   );
   const groundingPrecision = allGrounded ? 1.0 : 0.0;
 
-  const actionMatch = response.action === answerKey.expectedAction;
+  const targetMatches =
+    answerKey.expectedTargetEntityId === undefined ||
+    response.action_args['target_entity_id'] === answerKey.expectedTargetEntityId ||
+    response.action_args['chest_entity_id'] === answerKey.expectedTargetEntityId;
+  const actionMatch = response.action === answerKey.expectedAction && targetMatches;
 
-  // Gizli dünya durumu sızıntı kontrolü
+  // Gizli dunya durumu sizinti kontrolu
   const hiddenPos = answerKey.hiddenTruthBlockPosition;
   const leakedHiddenTruth =
     replyLower.includes(`${hiddenPos.x}`) &&

@@ -35,8 +35,8 @@ export class WorldObserver {
   ) {}
 
   /**
-   * Yalnızca görüş hattı ve mesafe kontrolünden geçen bloklar için denetlenebilir olay üretir.
-   * Ham yüklü bloklar filtrelenir; duvar arkası veya 16 blok dışı kaydedilmez.
+   * Yalnizca gorus hatti ve mesafe kontrolunden gecen bloklar icin denetlenebilir olay uretir.
+   * Ham yuklu bloklar filtrelenir; duvar arkasi veya 16 blok disi kaydedilmez.
    */
   observeBlock(candidate: BlockObservationCandidate): MemoryEvent | null {
     // Botun guncel dunya, boyut ve konum bilgisini alir.
@@ -60,7 +60,7 @@ export class WorldObserver {
 
     // Blok tipi degismediyse mukerrer olay uretilmez.
     if (previousType === candidate.block_type) {
-      // Değişmeyen blok için mükerrer olay üretme (filtreleme).
+      // Degismeyen blok icin mukerrer olay uretme (filtreleme).
       return null;
     }
 

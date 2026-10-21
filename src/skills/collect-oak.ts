@@ -181,17 +181,17 @@ export class CollectOakSkill implements SkillExecutor {
     try {
       this.world.stopDigging();
     } catch {
-      // Temizlik hatası yutulur.
+      // Temizlik hatasi yutulur.
     }
     try {
       this.world.clearPathfinderGoal();
     } catch {
-      // Temizlik hatası yutulur.
+      // Temizlik hatasi yutulur.
     }
     try {
       this.world.clearControlStates();
     } catch {
-      // Temizlik hatası yutulur.
+      // Temizlik hatasi yutulur.
     }
   }
 }

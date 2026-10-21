@@ -1,3 +1,15 @@
+/**
+ * skills.test.ts - Izinli bes temel beceri ve yurutucu birim testleri.
+ *
+ * Bu dosya src/skills/ altindaki modulleri test eder:
+ *   - StopSkill: Pathfinder, kontrol tuslari, kazma ve konteynerlerin sifirlanmasi.
+ *   - FollowPlayerSkill: Gorunur oyuncuyu takip etme, gorusten cikinca durma.
+ *   - GoToSkill: Onay ve istek denetimi, koordinat uydurmama, varis mesafesi dogrulamasi.
+ *   - CollectOakSkill: Gorunur agac bloklarini kirma, envanter artisini dogrulama, asiri sayilari reddetme.
+ *   - DepositSkill: Onayli sandiga aktarma, cift tarafli envanter/sandik degisimi dogrulamasi.
+ *   - CompanionSkillExecutor: Zaman asimi, iptal sinyali ve sema disi yanit yonetimi.
+ */
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Entity, EntityId, Position } from '../../src/domain/types.js';
@@ -348,7 +360,7 @@ test('CollectOakSkill: blok kırılıp eşya envantere gelmezse verified_success
   const world = new FakeWorldAdapter();
   world.visibleOakLogs = [{ x: 2, y: 64, z: 0 }];
   world.mineHook = async () => {
-    // Blok kırıldı ama envanter artmadı
+    // Blok kirildi ama envanter artmadi.
   };
 
   const skill = new CollectOakSkill(world);
@@ -432,14 +444,14 @@ test('CompanionSkillExecutor: zaman aşımı, iptal ve şema dışı çıktıyı
 
   const executor = new CompanionSkillExecutor(world);
 
-  // 1. Süre aşımı testi
+  // 1. Sure asimi testi.
   const timeoutResult = await executor.execute(
     makeResponse('follow_player'),
     createContext({ timeout_ms: 30 }),
   );
   assert.equal(timeoutResult.status, 'timed_out');
 
-  // 2. Çalışırken stop ile iptal testi
+  // 2. Calisirken stop ile iptal testi.
   const pendingFollow = executor.execute(
     makeResponse('follow_player'),
     createContext({ timeout_ms: 2000 }),
@@ -451,7 +463,7 @@ test('CompanionSkillExecutor: zaman aşımı, iptal ve şema dışı çıktıyı
   assert.equal(stopResult.status, 'verified_success');
   assert.equal(cancelledFollowResult.status, 'cancelled');
 
-  // 3. Şema dışı yanıt reddi
+  // 3. Sema disi yanit reddi.
   const invalidResponse = {
     reply: 'Hatalı',
     evidence_ids: [],

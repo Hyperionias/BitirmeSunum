@@ -32,7 +32,7 @@ export function createEmbeddingService(ollamaClient: OllamaClient, config: AppCo
         throw new Error('Input text cannot be empty or only whitespace');
       }
 
-      // Model kontrolü
+      // Model kontrolu
       const model = config.ollama.embedding_model ?? 'llama3.2-16b:latest';
       if (model !== lastModel) {
         console.warn(`Embedding model changed from "${lastModel}" to "${model}". This may cause inconsistencies.`);

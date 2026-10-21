@@ -69,16 +69,19 @@ export function createOllamaClient(config: AppConfig): OllamaClient {
 
       let response: Response;
       try {
-        // Gomme icin return_embeddings bayragi acilir.
-        response = await fetch(`${config.ollama.base_url}/chat/completions`, {
+        // Ollama resmi /api/embeddings uc noktasina istek atilir (OpenAI uyumlu /v1/embeddings fallback destekli).
+        const endpoint = config.ollama.base_url.endsWith('/v1')
+          ? `${config.ollama.base_url}/embeddings`
+          : `${config.ollama.base_url}/api/embeddings`;
+
+        const requestBody = endpoint.includes('/v1/')
+          ? { model: embeddingModel, input: text }
+          : { model: embeddingModel, prompt: text };
+
+        response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            model: embeddingModel,
-            messages: [{ role: 'user', content: text }],
-            stream: false,
-            generation_config: { return_embeddings: true },
-          }),
+          body: JSON.stringify(requestBody),
           signal: controller.signal,
         });
       } catch (err: unknown) {
@@ -100,28 +103,78 @@ export function createOllamaClient(config: AppConfig): OllamaClient {
   };
 }
 
-// Sohbet yanit govdesini dogrular ve varsayilan alanlarla doldurulmus bir AgentResponse dondurur.
+// Sohbet yanit govdesini dogrular; JSON icerigi varsa ayristirir, yoksa duz metin olarak sarmalar.
 function parseChatResponse(data: unknown): AgentResponse {
   // Yanit govdesi bir nesne olmalidir; degilse hata firlatilir.
   if (typeof data !== 'object' || !data) {
     throw new Error('Invalid chat response format');
   }
 
-  // Ilk secenekteki mesaj nesnesi aranir.
-  const messages = (data as any).choices?.[0]?.message;
-  if (!messages || typeof messages !== 'object') {
+  // Ilk secenekteki mesaj nesnesi aranir (OpenAI uyumlu choices[0].message veya Ollama /api/chat message).
+  const messageObj = (data as any).choices?.[0]?.message ?? (data as any).message;
+  if (!messageObj || typeof messageObj !== 'object') {
     throw new Error('Invalid chat response format: Missing message in chat response');
   }
 
   // Yanit metni dolu bir string olmali.
-  const content = messages.content;
+  const content = messageObj.content;
   if (typeof content !== 'string' || !content.trim()) {
     throw new Error('Invalid chat response format: Empty or missing reply in chat response');
   }
 
+  // 1. JSON ayiklama denemesi: Model ciktisi markdown kod blogu veya dogrudan JSON olabilir.
+  const trimmed = content.trim();
+  let jsonString = trimmed;
+
+  // Markdown kod bloklarini (```json ... ``` veya ``` ... ```) temizle
+  const codeBlockMatch = trimmed.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
+  if (codeBlockMatch && codeBlockMatch[1]) {
+    jsonString = codeBlockMatch[1].trim();
+  } else {
+    // Metin icerisindeki ilk { ile son } arasindaki JSON adayini bul
+    const firstBrace = trimmed.indexOf('{');
+    const lastBrace = trimmed.lastIndexOf('}');
+    if (firstBrace !== -1 && lastBrace > firstBrace) {
+      jsonString = trimmed.slice(firstBrace, lastBrace + 1);
+    }
+  }
+
+  try {
+    const parsed = JSON.parse(jsonString);
+    if (parsed && typeof parsed === 'object') {
+      const reply = typeof parsed.reply === 'string' && parsed.reply.trim() ? parsed.reply.trim() : trimmed;
+      const evidence_ids = Array.isArray(parsed.evidence_ids) ? parsed.evidence_ids : [];
+      const action = typeof parsed.action === 'string' ? parsed.action : 'none';
+      const action_args = parsed.action_args && typeof parsed.action_args === 'object' ? parsed.action_args : {};
+      const memDec = parsed.memory_decision && typeof parsed.memory_decision === 'object'
+        ? {
+            candidate_id: parsed.memory_decision.candidate_id ?? null,
+            decision: parsed.memory_decision.decision ?? 'none',
+            requires_confirmation: Boolean(parsed.memory_decision.requires_confirmation),
+            reason: parsed.memory_decision.reason ?? 'none',
+          }
+        : {
+            candidate_id: null,
+            decision: 'none',
+            requires_confirmation: false,
+            reason: 'none',
+          };
+
+      return {
+        reply,
+        evidence_ids,
+        action: action as any,
+        action_args,
+        memory_decision: memDec as any,
+      };
+    }
+  } catch {
+    // JSON parse basarisiz olursa duz metin olarak asagida devam eder.
+  }
+
   // Model yalnizca duz metin dondurdugunde diger alanlar guvenli varsayilanlarla doldurulur.
   return {
-    reply: content,
+    reply: trimmed,
     evidence_ids: [],
     action: 'none',
     action_args: {},
@@ -141,12 +194,27 @@ function parseEmbeddingResponse(data: unknown): Float32Array {
     throw new Error('Invalid embedding response format');
   }
 
-  // Mesaj icindeki gomme dizisi aranir.
-  const embeddings = (data as any).choices?.[0]?.message?.embeddings;
-  if (!Array.isArray(embeddings)) {
+  // Ollama standart /api/embeddings: { embedding: number[] }
+  // Ollama standart /api/embed: { embeddings: number[][] }
+  // OpenAI uyumlu /v1/embeddings: { data: [{ embedding: number[] }] }
+  // Mock veya eski format: choices[0].message.embeddings
+  const d = data as any;
+  let rawList: unknown = undefined;
+
+  if (Array.isArray(d.embedding)) {
+    rawList = d.embedding;
+  } else if (Array.isArray(d.embeddings?.[0])) {
+    rawList = d.embeddings[0];
+  } else if (Array.isArray(d.data?.[0]?.embedding)) {
+    rawList = d.data[0].embedding;
+  } else if (Array.isArray(d.choices?.[0]?.message?.embeddings)) {
+    rawList = d.choices[0].message.embeddings;
+  }
+
+  if (!Array.isArray(rawList)) {
     throw new Error('Invalid embedding response format: Missing or invalid embeddings in response');
   }
 
   // Dizi, tip guvenligi icin Float32Array'e donusturulur.
-  return Float32Array.from(embeddings);
+  return Float32Array.from(rawList);
 }

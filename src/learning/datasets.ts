@@ -28,8 +28,8 @@ export interface LabeledCandidate {
 
 // Sabit ve belirleyici veri kumelerini uretir; her bolum benzersiz kimlikler kullanir.
 /**
- * 30 Eğitim, 10 Geliştirme ve 20 Test adayı içeren etiketli veri kümelerini üretir.
- * Her adayın olay kimlikleri (evt_*) ve aday kimlikleri (cand_*) benzersizdir; kümeler arası sızıntı yoktur.
+ * 30 Egitim, 10 Gelistirme ve 20 Test adayi iceren etiketli veri kumelerini uretir.
+ * Her adayin olay kimlikleri (evt_*) ve aday kimlikleri (cand_*) benzersizdir; kumeler arasi sizinti yoktur.
  */
 export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]> {
   const result: Record<DatasetSplit, LabeledCandidate[]> = {
@@ -85,7 +85,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
     };
   }
 
-  // --- TRAIN (30 Aday: 15 Önemli, 15 Önemsiz) ---
+  // --- TRAIN (30 Aday: 15 Onemli, 15 Onemsiz) ---
   for (let i = 1; i <= 6; i++) {
     result.train.push(
       createRecord('train', 'named_place', `Oyuncu üssü alanı ${i}`, 'important', true, false, false, true, 'high', false),
@@ -112,7 +112,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
     );
   }
 
-  // --- DEVELOPMENT (10 Aday: 5 Önemli, 5 Önemsiz) ---
+  // --- DEVELOPMENT (10 Aday: 5 Onemli, 5 Onemsiz) ---
   for (let i = 1; i <= 2; i++) {
     result.development.push(
       createRecord('development', 'named_place', `Gözlem kulesi ${i}`, 'important', true, false, false, true, 'high', false),
@@ -137,7 +137,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
     );
   }
 
-  // --- TEST (20 Aday: 10 Önemli, 10 Önemsiz) ---
+  // --- TEST (20 Aday: 10 Onemli, 10 Onemsiz) ---
   for (let i = 1; i <= 4; i++) {
     result.test.push(
       createRecord('test', 'named_place', `Test sığınağı ${i}`, 'important', true, false, false, true, 'high', false),
@@ -169,7 +169,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
 
 // Uretilen bolumleri baseDir altinda JSONL dosyalarina yazar.
 /**
- * Üretilen veri kümelerini diske JSONL olarak yazar
+ * Uretilen veri kumelerini diske JSONL olarak yazar
  */
 export async function persistDatasetSplits(
   baseDir: string,
@@ -180,7 +180,7 @@ export async function persistDatasetSplits(
     mkdirSync(dir, { recursive: true });
     const filePath = join(dir, 'candidates.jsonl');
 
-    // Boş dosyayı hazırla veya üzerine yaz
+    // Bos dosyayi hazirla veya uzerine yaz
     writeFileSync(filePath, '', 'utf-8');
     for (const record of splits[split]) {
       await appendJsonlRecord(filePath, record);
@@ -190,7 +190,7 @@ export async function persistDatasetSplits(
 
 // Diskteki JSONL bolumunu okur; dosya yoksa bos dizi dondurur.
 /**
- * Diskteki JSONL veri kümesini okur
+ * Diskteki JSONL veri kumesini okur
  */
 export async function loadDatasetSplit(
   baseDir: string,

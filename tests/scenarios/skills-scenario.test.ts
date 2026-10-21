@@ -207,9 +207,9 @@ test('Tekrar üretilebilir beceri senaryosu: takip, onaysız go_to reddi, onayl�
   assert.deepEqual(run1, run2);
   // Her adimin beklenen durumunu kontrol et.
   assert.equal(run1[0]?.status, 'verified_success'); // follow_player
-  assert.equal(run1[1]?.status, 'failed'); // onaysız go_to reddedilmeli
-  assert.equal(run1[2]?.status, 'verified_success'); // onaylı go_to
+  assert.equal(run1[1]?.status, 'failed'); // onaysiz go_to reddedilmeli
+  assert.equal(run1[2]?.status, 'verified_success'); // onayli go_to
   assert.equal(run1[3]?.status, 'verified_success'); // collect_oak (3 adet)
-  assert.equal(run1[4]?.status, 'verified_success'); // deposit (sandık artışı doğrulandı)
+  assert.equal(run1[4]?.status, 'verified_success'); // deposit (sandik artisi dogrulandi)
   assert.equal(run1[5]?.status, 'verified_success'); // stop
 });

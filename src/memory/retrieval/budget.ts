@@ -13,7 +13,7 @@
 export const DEFAULT_MEMORY_BUDGET_TOKENS = 700;
 
 /**
- * Türkçe ve kod karışık metin için karakterden token tahmini (~3 karakter / token).
+ * Turkce ve kod karisik metin icin karakterden token tahmini (~3 karakter / token).
  */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3);
@@ -29,7 +29,7 @@ export interface BudgetPackResult<T> {
 }
 
 /**
- * Verilen öğeleri bütçeyi (varsayılan 700 token) aşmayacak şekilde öncelik sırasıyla paketler.
+ * Verilen ogeleri butceyi (varsayilan 700 token) asmayacak sekilde oncelik sirasiyla paketler.
  */
 export function packWithinBudget<T>(
   items: readonly T[],

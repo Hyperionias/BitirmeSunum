@@ -25,7 +25,7 @@ export interface SkillResult {
 export interface SkillContext {
   readonly signal: AbortSignal;
   readonly timeout_ms: number;
-  // Gerçek oyuncunun hedefe gitme isteği ve hedef kaydının onayı yürütmeden önce doğrulanacak.
+  // Gercek oyuncunun hedefe gitme istegi ve hedef kaydinin onayi yurutmeden once dogrulanacak.
   readonly player_authorized: boolean;
   readonly player_navigation_requested?: boolean | undefined;
   readonly max_replans?: number | undefined;

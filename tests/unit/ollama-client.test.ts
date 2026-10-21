@@ -33,7 +33,7 @@ describe('Ollama Client Tests', () => {
         base_url: 'http://ollama.local:11437',
         chat_model: null,
         embedding_model: null,
-        request_timeout_ms: 5000,
+        request_timeout_ms: 150,
       },
       observation: {
         max_distance_blocks: 20,

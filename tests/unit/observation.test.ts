@@ -58,7 +58,7 @@ test('WorldObserver: görünür blok için kanıtlı olay üretir ve mükerrerle
 
   const observer = new WorldObserver(mockWorld, 16);
 
-  // 1. Görünür blok -> Olay üretilmeli
+  // 1. Gorunur blok -> Olay uretilmeli
   const evt1 = observer.observeBlock({
     position: { x: 4, y: 64, z: 0 },
     block_type: 'minecraft:diamond_ore',
@@ -69,7 +69,7 @@ test('WorldObserver: görünür blok için kanıtlı olay üretir ve mükerrerle
   assert.ok(evt1.event_id.startsWith('evt_'));
   assert.equal(evt1.evidence.line_of_sight, true);
 
-  // 2. Aynı blok tekrar tarandığında mükerrer kayıt üretilmemeli
+  // 2. Ayni blok tekrar tarandiginda mukerrer kayit uretilmemeli
   const evtRepeat = observer.observeBlock({
     position: { x: 4, y: 64, z: 0 },
     block_type: 'minecraft:diamond_ore',
@@ -77,7 +77,7 @@ test('WorldObserver: görünür blok için kanıtlı olay üretir ve mükerrerle
   });
   assert.equal(evtRepeat, null);
 
-  // 3. Duvar arkası blok filtrelenmeli
+  // 3. Duvar arkasi blok filtrelenmeli
   const evtHidden = observer.observeBlock({
     position: { x: 6, y: 64, z: 0 },
     block_type: 'minecraft:gold_ore',

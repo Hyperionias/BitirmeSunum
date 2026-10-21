@@ -28,7 +28,7 @@ export interface Position { readonly x: number; readonly y: number; readonly z: 
 export interface Evidence {
   readonly evidence_ids: readonly EventId[];
   readonly source: 'bot_observation' | 'player_statement';
-  readonly observed_at: string; // Saat dilimi içeren ISO 8601; depolama şemasında doğrulanacak.
+  readonly observed_at: string; // Saat dilimi iceren ISO 8601; depolama semasinda dogrulanacak.
 }
 // Dogrulanmis bir varlik kaydi (oyuncu, yer, kaynak veya sandik).
 export interface Entity extends Evidence {

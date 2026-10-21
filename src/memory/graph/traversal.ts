@@ -23,8 +23,8 @@ export interface TraversalResult {
 }
 
 /**
- * Başlangıç (seed) varlıklarından başlayarak en fazla maxHops (en fazla 2) adım graf taraması yapar.
- * Yalnızca geçerli (valid: true) ve dayanağı olan ilişkileri takip eder.
+ * Baslangic (seed) varliklarindan baslayarak en fazla maxHops (en fazla 2) adim graf taramasi yapar.
+ * Yalnizca gecerli (valid: true) ve dayanagi olan iliskileri takip eder.
  */
 export function traverseGraph(
   graph: GraphStore,

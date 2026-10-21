@@ -47,8 +47,8 @@ export class PolicyInference {
 
   // Yuklu politika ile aday icin karar verir; bilinmeyen baglamda onay sorar.
   /**
-   * Çıkarım / Test kipi eylem kararı.
-   * GÜVENLİK KURALI: Çıkarım sırasında policy.json asla değiştirilemez veya eğitilemez.
+   * Cikarim / Test kipi eylem karari.
+   * GUVENLIK KURALI: Cikarim sirasinda policy.json asla degistirilemez veya egitilemez.
    */
   decide(candidate: MemoryCandidate): PolicyAction {
     if (candidate.policy_action === 'direct_approve' || isDirectApproval(candidate.summary)) {
@@ -56,7 +56,7 @@ export class PolicyInference {
     }
 
     if (!this.policyState) {
-      // Yüklenmemişse güvenlik adına sor
+      // Yuklenmemisse guvenlik adina sor
       return 'ask_confirmation';
     }
 
@@ -68,7 +68,7 @@ export class PolicyInference {
     const entry = contexts[contextKey];
 
     if (!entry) {
-      // Daha önce görülmemiş bağlamda güvenlik için onay sor
+      // Daha once gorulmemis baglamda guvenlik icin onay sor
       return 'ask_confirmation';
     }
 

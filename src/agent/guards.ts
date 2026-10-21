@@ -60,8 +60,8 @@ export function hasDirectMemoryApproval(message: string): boolean {
 }
 
 /**
- * Model yanıtının yalnızca şemaya uymasını değil; görünür kanıt dayanağını,
- * yetkili oyuncu onayını, gerçek gitme isteğini ve izinli hafıza kararlarını denetler.
+ * Model yanitinin yalnizca semaya uymasini degil; gorunur kanit dayanagini,
+ * yetkili oyuncu onayini, gercek gitme istegini ve izinli hafiza kararlarini denetler.
  */
 export function evaluateAgentGuards(
   rawResponse: unknown,
@@ -90,7 +90,7 @@ export function evaluateAgentGuards(
   const response = parsed.data;
   const navigationRequested = hasPlayerNavigationIntent(context.playerMessage);
 
-  // 1. Dayanak (evidence_ids) doğrulaması: Uydurma veya getirilmemiş kanıt kimliği kullanılamaz.
+  // 1. Dayanak (evidence_ids) dogrulamasi: Uydurma veya getirilmemis kanit kimligi kullanilamaz.
   for (const rawId of response.evidence_ids) {
     const eid = rawId as EventId;
     if (context.memoryMode === 'M0') {
@@ -100,7 +100,7 @@ export function evaluateAgentGuards(
     }
   }
 
-  // 2. Beceri ve navigasyon güvenlik denetimleri
+  // 2. Beceri ve navigasyon guvenlik denetimleri
   if (response.action === 'go_to') {
     const targetEntityId = response.action_args['target_entity_id'] as EntityId | undefined;
     if (!targetEntityId) {
@@ -131,7 +131,7 @@ export function evaluateAgentGuards(
     }
   }
 
-  // 3. Hafıza kararı (memory_decision) güvenlik denetimleri
+  // 3. Hafiza karari (memory_decision) guvenlik denetimleri
   const memDec = response.memory_decision;
   if (memDec.decision !== 'none') {
     if (context.memoryMode === 'M0') {

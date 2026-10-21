@@ -28,7 +28,7 @@ export function validateAgentResponse(
   // Bilinmeyen alanlara guvenle erisebilmek icin any kullanilir.
   const r = response as any;
 
-  // 1. Dayanak kontrolü
+  // 1. Dayanak kontrolu
   const evidenceIds = r?.evidence_ids;
   // Gorus hatti kurali aciksa en az bir dayanak zorunlu tutulur.
   const requiredEvidenceCount = config.observation.require_line_of_sight ? 1 : 0;
@@ -46,7 +46,7 @@ export function validateAgentResponse(
     }
   }
 
-  // 2. Eylem ve argüman kontrolleri
+  // 2. Eylem ve arguman kontrolleri
   // Eylem adi ve arguman nesnesi ayri okunur.
   const action = r?.action;
   const args = r?.action_args;
@@ -78,7 +78,7 @@ export function validateAgentResponse(
       break;
   }
 
-  // 3. Şema doğrulaması
+  // 3. Sema dogrulamasi
   // Son olarak Zod semasi tum alanlari birlikte denetler.
   const result = agentResponseSchema.safeParse(response);
   if (!result.success) {
