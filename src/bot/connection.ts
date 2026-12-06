@@ -1,20 +1,20 @@
 /**
- * connection.ts - Mineflayer bot baglantisini acar.
+ * connection.ts - Opens the Mineflayer bot connection.
  *
- * Yapilandirmadaki Minecraft sunucu bilgilerini (host, port, kullanici adi,
- * kimlik dogrulama, surum) createBot seceneklerine cevirir ve botu olusturur.
+ * Converts the configured Minecraft server details (host, port, username,
+ * auth, version) into createBot options and creates the bot.
  *
- * Girdi: AppConfig ve istege bagli bot uretici fabrika.
- * Cikti: Mineflayer Bot nesnesi.
+ * Input: AppConfig and an optional bot factory.
+ * Output: Mineflayer Bot object.
  */
 
 import { createBot, type Bot } from 'mineflayer';
 import type { AppConfig } from '../config/schema.js';
 
-/** createBot secenekleriyle bir Bot ureten fabrika imzasi. */
+/** Factory signature that creates a Bot from createBot options. */
 export type BotFactory = (options: Parameters<typeof createBot>[0]) => Bot;
 
-// Yapilandirmayi createBot seceneklerine cevirir ve botu olusturur.
+// Converts the config into createBot options and creates the bot.
 export function createBotConnection(config: AppConfig, factory: BotFactory = createBot): Bot {
   const options: Parameters<typeof createBot>[0] = {
     host: config.minecraft.host,
@@ -23,7 +23,7 @@ export function createBotConnection(config: AppConfig, factory: BotFactory = cre
     auth: config.minecraft.auth,
   };
 
-  // Surum ancak belirlenmisse seceneklere eklenir.
+  // Version is added only if specified.
   if (config.minecraft.version !== null) {
     options.version = config.minecraft.version;
   }

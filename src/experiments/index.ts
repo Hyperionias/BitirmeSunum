@@ -1,14 +1,15 @@
 /**
- * Deney modullerinin ortak disa aktarim noktasi (barrel dosyasi).
+ * Shared export point (barrel file) for the experiment modules.
  *
- * Bu modul, experiments klasorundeki manifest, metrik, hafiza kosucusu,
- * geri bildirim kosucusu ve degerlendirici islevlerini yeniden disa aktarir.
+ * This module re-exports the manifest, metrics, memory runner,
+ * feedback runner and evaluator functions from the experiments folder.
  *
- * Girdi/Yerel mantik: yok; yalnizca yeniden disa aktarma yapar.
- * Rol: Tuketicilerin tek bir iceriden tum deney API'sine erismesini saglar.
+ * Input/local logic: none; it only re-exports.
+ * Role: lets consumers access the whole experiment API from a single entry point.
  */
 export * from './manifest.js';
 export * from './metrics.js';
 export * from './memory-runner.js';
 export * from './feedback-runner.js';
 export * from './evaluator.js';
+export * from './thesis-benchmark.js';

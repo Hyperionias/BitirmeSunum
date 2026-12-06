@@ -1,23 +1,23 @@
 /**
- * Geri bildirim politikasi deney kosucusu.
+ * Feedback policy experiment runner.
  *
- * Bu modul, F0 (sabit) ve F1 (ogrenilmis) politikalarini dondurulmus test
- * adaylari uzerinde kosar; simulasyon oyuncusundan odul toplar ve metrikleri
- * JSONL dosyasina yazar.
+ * This module runs the F0 (fixed) and F1 (learned) policies on frozen test
+ * candidates; it collects rewards from the simulated player and writes metrics
+ * to a JSONL file.
  *
- * Girdi: FeedbackRunnerConfig (uygulama ve deney yapilandirmasi, metrik yolu,
- *        istege bagli politika, simulasyon oyuncusu ve veri bolumleri).
- * Cikti: kosu bazinda FeedbackExperimentResult listesi.
- * Rol: Hangi hafiza adayinda onay istenecegini ogrenen politikanin test edilmesi.
+ * Input: FeedbackRunnerConfig (app and experiment configuration, metrics path,
+ *        optional policy, simulated player and data splits).
+ * Output: a per-run FeedbackExperimentResult list.
+ * Role: testing the policy that learns for which memory candidates to ask for confirmation.
  */
 import { randomUUID } from 'node:crypto';
-import type { AppConfig, ExperimentConfig } from '../config/schema.js';
+import type { AppConfig, ExperimentConfig, MemoryPolicyConfig } from '../config/schema.js';
 import type { DatasetSplit, FeedbackRecord, PolicyAction } from '../domain/types.js';
 import { generateDatasetSplits, type LabeledCandidate } from '../learning/datasets.js';
 import { FixedPolicy } from '../learning/fixed-policy.js';
 import { PolicyInference } from '../learning/inference.js';
 import { SimulatedPlayer } from '../learning/simulated-player.js';
-import { trainBanditPolicy } from '../learning/train.js';
+import { trainBanditPolicy, trainingOptionsFromMemoryPolicy } from '../learning/train.js';
 import { PolicyStorageManager } from '../storage/read-only-policy.js';
 import {
   createManifest,
@@ -30,7 +30,7 @@ import {
 } from './manifest.js';
 import { collectMetrics, computeAverageMetric, writeMetricsJsonl } from './metrics.js';
 
-// Bir geri bildirim kosusunun calisma durumunu izler.
+// Tracks the execution state of a feedback run.
 export interface FeedbackRunState {
   readonly runId: string;
   readonly method: FeedbackMethod;
@@ -42,7 +42,7 @@ export interface FeedbackRunState {
   readonly metrics: Record<string, number | string | boolean>;
 }
 
-// Bir geri bildirim kosusunun tamamlanmis sonucunu tasir.
+// Carries the completed result of a feedback run.
 export interface FeedbackExperimentResult {
   readonly runId: string;
   readonly method: FeedbackMethod;
@@ -58,7 +58,7 @@ export interface FeedbackExperimentResult {
   readonly timestamp: string;
 }
 
-// Geri bildirim kosucusu icin gereken yapilandirma alanlarini tanimlar.
+// Defines the configuration fields required by the feedback runner.
 export interface FeedbackRunnerConfig {
   readonly appConfig?: AppConfig | undefined;
   readonly experimentConfig: ExperimentConfig;
@@ -69,9 +69,11 @@ export interface FeedbackRunnerConfig {
   readonly policyFilePath?: string | undefined;
   readonly simulatedPlayer?: SimulatedPlayer | undefined;
   readonly datasetSplits?: Readonly<Record<DatasetSplit, readonly LabeledCandidate[]>> | undefined;
+  // config/agent/memory-policy.json; if given, rewards and hyperparameters come from here.
+  readonly memoryPolicy?: MemoryPolicyConfig | undefined;
 }
 
-// Geri bildirim deneylerini yurutur ve metriklerini dosyaya yazar.
+// Runs feedback experiments and writes their metrics to a file.
 export class FeedbackRunner {
   private readonly config: FeedbackRunnerConfig;
   public readonly manifest: ExperimentManifest;
@@ -81,7 +83,7 @@ export class FeedbackRunner {
   private readonly simulatedPlayer: SimulatedPlayer;
   private readonly datasetSplits: Readonly<Record<DatasetSplit, readonly LabeledCandidate[]>>;
 
-  // Kosucuyu yapilandirmayla kurar; manifest ve varsayilan politikayi olusturur.
+  // Builds the runner from configuration; creates the manifest and default policy.
   constructor(config: FeedbackRunnerConfig) {
     this.config = config;
     const seed = config.seed ?? config.experimentConfig.random_seed;
@@ -95,11 +97,11 @@ export class FeedbackRunner {
     this.feedbackRuns = new Map();
     this.results = [];
     this.fixedPolicy = config.fixedPolicy ?? new FixedPolicy();
-    this.simulatedPlayer = config.simulatedPlayer ?? new SimulatedPlayer();
+    this.simulatedPlayer = config.simulatedPlayer ?? new SimulatedPlayer(config.memoryPolicy?.reward_table);
     this.datasetSplits = config.datasetSplits ?? generateDatasetSplits();
   }
 
-  // F1 icin calisacak politika cikarimini cozer; yoksa gecici olarak egitir.
+  // Resolves the policy inference to use for F1; trains a temporary one if absent.
   private async resolvePolicyInference(): Promise<PolicyInference> {
     if (this.config.policyInference) {
       return this.config.policyInference;
@@ -112,14 +114,14 @@ export class FeedbackRunner {
       return inference;
     }
 
-    // Bellek ici gecici egitim (yalnizca train ve development kumeleriyle; test kumesi haric!)
+    // Temporary in-memory training (train and development sets only; test set excluded!)
     const seed = this.config.seed ?? this.config.experimentConfig.random_seed;
     const dummyStorage = {
       loadPolicy: async () => {
         throw new Error('No file');
       },
       savePolicy: async () => {
-        // Test ortaminda dosya yazimi atlanir
+        // File writing is skipped in the test environment
       },
     } as unknown as PolicyStorageManager;
 
@@ -129,7 +131,15 @@ export class FeedbackRunner {
       dummyStorage,
       {
         episodes: 8,
-        hyperparameters: { random_seed: seed },
+        ...(this.config.memoryPolicy
+          ? trainingOptionsFromMemoryPolicy(this.config.memoryPolicy)
+          : {}),
+        hyperparameters: {
+          ...(this.config.memoryPolicy
+            ? trainingOptionsFromMemoryPolicy(this.config.memoryPolicy).hyperparameters
+            : {}),
+          random_seed: seed,
+        },
       },
     );
 
@@ -139,7 +149,7 @@ export class FeedbackRunner {
     });
   }
 
-  // Tek bir geri bildirim kosusunu test kumesi uzerinde kosar.
+  // Runs a single feedback run on the test set.
   public async runSingleExperiment(run: FeedbackRun): Promise<FeedbackExperimentResult> {
     const { runId, method, policyVersion, datasetTarget } = run;
     const startedAt = new Date().toISOString();
@@ -164,12 +174,12 @@ export class FeedbackRunner {
         testSet.length !== datasetTarget.test
       ) {
         throw new Error(
-          `Veri kümesi ayrımı hedefle (30/10/20) uyuşmuyor: ${trainSet.length}/${devSet.length}/${testSet.length}`,
+          `Dataset split does not match the target (30/10/20): ${trainSet.length}/${devSet.length}/${testSet.length}`,
         );
       }
 
       if (run.updatePolicyDuringTest) {
-        throw new Error('GÜVENLİK İHLALİ: Test sırasında politika güncellenemez.');
+        throw new Error('SAFETY VIOLATION: The policy cannot be updated during testing.');
       }
 
       const f1Inference = method === 'F1' ? await this.resolvePolicyInference() : null;
@@ -181,7 +191,7 @@ export class FeedbackRunner {
       let correctlySkippedUnimportant = 0;
       let askCount = 0;
 
-      // Degerlendirme YALNIZCA dondurulmus 20 test adayi uzerinde yapilir; politika guncellenmez!
+      // Evaluation is done ONLY on the 20 frozen test candidates; the policy is not updated!
       for (const item of testSet) {
         const action: PolicyAction =
           method === 'F0'
@@ -283,7 +293,7 @@ export class FeedbackRunner {
     }
   }
 
-  // Manifest'teki tum geri bildirim kosularini sirayla kosar ve sonuclari dosyaya yazar.
+  // Runs all feedback runs in the manifest sequentially and writes the results to a file.
   public async runAll(): Promise<FeedbackExperimentResult[]> {
     const feedbackRuns = getFeedbackRuns(this.manifest);
     if (feedbackRuns.length === 0) {
@@ -301,7 +311,7 @@ export class FeedbackRunner {
     return allResults;
   }
 
-  // Sonuc metriklerini toplayip JSONL dosyasina ekler.
+  // Collects result metrics and appends them to the JSONL file.
   private async writeResultsToFile(results: readonly FeedbackExperimentResult[]): Promise<void> {
     const seed = this.config.seed ?? this.config.experimentConfig.random_seed;
     const entries = results.map((r, idx) =>
@@ -320,32 +330,32 @@ export class FeedbackRunner {
     await writeMetricsJsonl(this.config.metricsPath, entries);
   }
 
-  // Kaydedilen sonuclarin bir kopyasini dondurur.
+  // Returns a copy of the stored results.
   public getResults(): FeedbackExperimentResult[] {
     return [...this.results];
   }
 
-  // Kosu durum haritasinin bir kopyasini dondurur.
+  // Returns a copy of the run state map.
   public getRunningState(): Map<string, FeedbackRunState> {
     return new Map(this.feedbackRuns);
   }
 
-  // Tum kosularin ortalama odulunu hesaplar.
+  // Computes the average reward across all runs.
   public getAverageReward(): number | null {
     return computeAverageMetric(this.results, 'avgReward');
   }
 
-  // Verilen kosu kimligine ait sonucu dondurur.
+  // Returns the result for the given run id.
   public getRunResult(runId: string): FeedbackExperimentResult | undefined {
     return this.results.find((r) => r.runId === runId);
   }
 
-  // Verilen kosu kimligine ait calisma durumunu dondurur.
+  // Returns the execution state for the given run id.
   public getRunState(runId: string): FeedbackRunState | undefined {
     return this.feedbackRuns.get(runId);
   }
 
-  // Basarili/basarisiz kosu sayilari ile ortalama odulu ozetler.
+  // Summarizes successful/failed run counts and the average reward.
   public getSummary(): {
     readonly totalRuns: number;
     readonly successfulRuns: number;
@@ -364,13 +374,13 @@ export class FeedbackRunner {
   }
 }
 
-// Yeni bir FeedbackRunner kurup tum geri bildirim deneylerini kosar.
+// Builds a new FeedbackRunner and runs all feedback experiments.
 export function runFeedbackExperiments(config: FeedbackRunnerConfig): Promise<FeedbackExperimentResult[]> {
   const runner = new FeedbackRunner(config);
   return runner.runAll();
 }
 
-// Manifest'teki tek bir geri bildirim kosusunu kimlikle bulup kosar.
+// Finds a single feedback run in the manifest by id and runs it.
 export function runSingleFeedbackRun(config: FeedbackRunnerConfig, runId: string): Promise<FeedbackExperimentResult> {
   const runner = new FeedbackRunner(config);
   const run = getRunById(runner.manifest, runId);

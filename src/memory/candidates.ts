@@ -1,20 +1,20 @@
 /**
- * Hafiza adaylari icin tip ve arayuz tanimlari.
+ * Type and interface definitions for memory candidates.
  *
- * Bu modul, gozlem ve konusmalardan cikarilan hafiza adaylarinin veri
- * sekillerini (varlik ve iliski adaylari) tanimlar. Ayrica bu adaylari
- * cikaran bilesenlerin uygulayacagi CandidateExtractor arayuzunu icerir.
+ * This module defines the data shapes of memory candidates extracted from
+ * observations and conversations (entity and relation candidates). It also
+ * contains the CandidateExtractor interface implemented by extracting components.
  *
- * Girdi: dogrudan yok; yalnizca tip ve arayuz bildirimi yapar.
- * Cikti: EntityCandidateData, RelationCandidateData ve CandidateExtractor.
- * Projedeki rolu: hafiza adaylarinin ortak tip sozlesmesini saglar.
+ * Input: none directly; only declares types and interfaces.
+ * Output: EntityCandidateData, RelationCandidateData and CandidateExtractor.
+ * Role in the project: provides the shared type contract for memory candidates.
  */
 import type { AppConfig, MemoryMode } from '../config/schema.js';
 import type { CandidateId, EntityId, EventId, MemoryCandidate, Position, RelationId } from '../domain/types.js';
 import type { MemoryEvent } from '../observation/events.js';
 
 /**
- * Gozlem ya da konusmadan cikarilan, henuz onaylanmamis bir varlik adayini temsil eder.
+ * Represents a not-yet-approved entity candidate extracted from an observation or conversation.
  */
 export interface EntityCandidateData {
   readonly entity_id: EntityId;
@@ -27,7 +27,7 @@ export interface EntityCandidateData {
 }
 
 /**
- * Iki varlik arasindaki bir iliski adayini temsil eder; onaylanmadan onceki taslak kayittir.
+ * Represents a relation candidate between two entities; a draft record before approval.
  */
 export interface RelationCandidateData {
   readonly relation_id: RelationId;
@@ -39,17 +39,17 @@ export interface RelationCandidateData {
 }
 
 /**
- * Gozlemlerden ve konusmalardan hafiza adayi cikaran bilesenin arayuzudur.
+ * Interface of the component that extracts memory candidates from observations and conversations.
  */
 export interface CandidateExtractor {
-  // Gozlem olaylarindan hafiza adaylari cikarir.
+  // Extracts memory candidates from observation events.
   extractCandidatesFromObservation(
     events: readonly MemoryEvent[],
     memoryMode: MemoryMode,
     config: AppConfig,
   ): Promise<readonly MemoryCandidate[]>;
 
-  // Tek bir konusma mesajindan hafiza adaylari cikarir.
+  // Extracts memory candidates from a single conversation message.
   extractCandidatesFromConversation(
     message: string,
     memoryMode: MemoryMode,

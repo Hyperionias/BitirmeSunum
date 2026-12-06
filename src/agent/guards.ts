@@ -1,26 +1,26 @@
 /**
- * guards.ts - Ajan (LLM) yaniti icin guvenlik denetimleri.
+ * guards.ts - Safety checks for agent (LLM) responses.
  *
- * Modelin urettigi yanitin semaya uymasinin otesinde sunlari denetler:
- *  - gorunur kanit dayanagi (evidence_ids) dogrulamasi,
- *  - yetkili oyuncu kontrolu,
- *  - gercek gitme (navigasyon) niyeti,
- *  - izinli hafiza kararlari ve onay kurallari.
+ * Beyond schema conformance of the model's response, checks:
+ *  - visible evidence grounding (evidence_ids),
+ *  - authorized player,
+ *  - genuine navigation intent,
+ *  - allowed memory decisions and confirmation rules.
  *
- * Girdi: ham model cikisi ve GuardCheckContext.
- * Cikti: GuardCheckResult (izin verildi mi, temizlenmis yanit, ihlal listesi).
+ * Input: raw model output and GuardCheckContext.
+ * Output: GuardCheckResult (allowed, sanitized response, violation list).
  *
- * Projedeki rolu: botun guvensiz veya uydurma dayanakli beceri ya da hafiza
- * islemlerini calistirmasini engeller.
+ * Role in the project: prevents the bot from running unsafe or fabricated-evidence
+ * skill or memory operations.
  */
 
 import type { AppConfig, MemoryMode } from '../config/schema.js';
 import { isAuthorizedPlayer } from '../bot/owner.js';
-import { DIRECT_APPROVAL_PHRASES } from '../conversation/candidate-extractor.js';
+import { DIRECT_APPROVAL_PHRASES, parseExplicitCoordinates } from '../conversation/candidate-extractor.js';
 import type { CandidateId, Entity, EntityId, EventId, MemoryCandidate } from '../domain/types.js';
 import { agentResponseSchema, type AgentResponse } from '../llm/response-schema.js';
 
-/** Oyuncu mesaji islenirken guard denetimi icin gereken baglam. */
+/** Context needed for guard checks while processing a player message. */
 export interface GuardCheckContext {
   readonly config: AppConfig;
   readonly memoryMode: MemoryMode;
@@ -31,7 +31,7 @@ export interface GuardCheckContext {
   readonly pendingCandidates: ReadonlyMap<CandidateId, MemoryCandidate>;
 }
 
-/** Guard denetiminin sonucu. */
+/** Result of the guard check. */
 export interface GuardCheckResult {
   readonly allowed: boolean;
   readonly sanitizedResponse?: AgentResponse | undefined;
@@ -39,29 +39,36 @@ export interface GuardCheckResult {
   readonly playerNavigationRequested: boolean;
 }
 
-// Oyuncunun navigasyon (gitme) istedigini isaretleyen kaliplar.
+// Patterns indicating the player requested navigation.
 const NAVIGATION_INTENT_PATTERNS = [
-  /\b(git|gidelim|götür|ilerle|yürü|dön|ulaş)\b/i,
-  /\b(go\s+to|navigate|move\s+to|walk\s+to)\b/i,
+  /\b(go|goto|go\s+to|navigate|move\s+to|walk\s+to|head\s+to|return\s+to|travel\s+to)\b/i,
+  /\b(lead|guide|take|bring|show)\s+(me|us)\b/i,
+  /\blead\s+the\s+way\b/i,
 ] as const;
 
-// Mesajda navigasyon niyeti var mi diye bakar.
+// Checks whether the message contains navigation intent.
 export function hasPlayerNavigationIntent(message: string): boolean {
   const normalized = message.trim().toLowerCase();
   if (!normalized) return false;
-  return NAVIGATION_INTENT_PATTERNS.some((pattern) => pattern.test(normalized));
+  return (
+    NAVIGATION_INTENT_PATTERNS.some((pattern) => pattern.test(normalized)) ||
+    parseExplicitCoordinates(message) !== null
+  );
 }
 
-// Mesajda acik hafiza onayi ("bunu hatirla" benzeri) var mi diye bakar.
+// Checks whether the message contains explicit memory approval ("remember this" or explicit coordinates).
 export function hasDirectMemoryApproval(message: string): boolean {
   const normalized = message.trim().toLowerCase();
   if (!normalized) return false;
-  return DIRECT_APPROVAL_PHRASES.some((phrase) => normalized.includes(phrase));
+  return (
+    DIRECT_APPROVAL_PHRASES.some((phrase) => normalized.includes(phrase)) ||
+    parseExplicitCoordinates(message) !== null
+  );
 }
 
 /**
- * Model yanitinin yalnizca semaya uymasini degil; gorunur kanit dayanagini,
- * yetkili oyuncu onayini, gercek gitme istegini ve izinli hafiza kararlarini denetler.
+ * Checks not only schema conformance of the model response but also visible
+ * evidence grounding, authorized player approval, genuine navigation requests and allowed memory decisions.
  */
 export function evaluateAgentGuards(
   rawResponse: unknown,
@@ -70,14 +77,14 @@ export function evaluateAgentGuards(
   const violations: string[] = [];
 
   if (!isAuthorizedPlayer(context.playerName, context.config)) {
-    violations.push(`Yetkisiz oyuncu ("${context.playerName}") komut veya hafıza işlemi tetikleyemez.`);
+    violations.push(`Unauthorized player ("${context.playerName}") cannot trigger commands or memory operations.`);
   }
 
-  // Ham ciktiyi semaya gore dogrula; uymazsa ihlalleri topla ve reddet.
+  // Validate raw output against the schema; on failure collect violations and reject.
   const parsed = agentResponseSchema.safeParse(rawResponse);
   if (!parsed.success) {
     for (const issue of parsed.error.issues) {
-      violations.push(`Şema hatası (${issue.path.join('.')}): ${issue.message}`);
+      violations.push(`Schema error (${issue.path.join('.')}): ${issue.message}`);
     }
     return {
       allowed: false,
@@ -86,65 +93,65 @@ export function evaluateAgentGuards(
     };
   }
 
-  // Sema gecerli ise yanit ve navigasyon niyetini ayristir.
+  // If the schema is valid, extract the response and navigation intent.
   const response = parsed.data;
   const navigationRequested = hasPlayerNavigationIntent(context.playerMessage);
 
-  // 1. Dayanak (evidence_ids) dogrulamasi: Uydurma veya getirilmemis kanit kimligi kullanilamaz.
+  // 1. Evidence (evidence_ids) check: fabricated or unretrieved evidence IDs are not allowed.
   for (const rawId of response.evidence_ids) {
     const eid = rawId as EventId;
     if (context.memoryMode === 'M0') {
-      violations.push(`M0 kipinde kalıcı hafıza dayanağı ("${eid}") kullanılamaz.`);
+      violations.push(`Persistent memory evidence ("${eid}") cannot be used in M0 mode.`);
     } else if (!context.retrievedEvidenceIds.has(eid)) {
-      violations.push(`Getirilmeyen veya doğrulanmamış dayanak kimliği reddedildi: "${eid}".`);
+      violations.push(`Rejected unretrieved or unverified evidence ID: "${eid}".`);
     }
   }
 
-  // 2. Beceri ve navigasyon guvenlik denetimleri
+  // 2. Skill and navigation safety checks
   if (response.action === 'go_to') {
     const targetEntityId = response.action_args['target_entity_id'] as EntityId | undefined;
     if (!targetEntityId) {
-      violations.push('go_to becerisi için "target_entity_id" zorunludur.');
+      violations.push('The go_to skill requires "target_entity_id".');
     } else {
       const entity = context.approvedEntities.get(targetEntityId);
       if (!entity) {
-        violations.push(`Onaylanmamış veya bilinmeyen varlık kimliğine ("${targetEntityId}") go_to çağrılamaz.`);
+        violations.push(`go_to cannot be called on an unapproved or unknown entity ID ("${targetEntityId}").`);
       } else if (!entity.position) {
-        violations.push(`Konumu doğrulanmamış varlığa ("${targetEntityId}") go_to çağrılamaz.`);
+        violations.push(`go_to cannot be called on an entity without a verified position ("${targetEntityId}").`);
       }
     }
 
     if (!navigationRequested) {
-      violations.push('Gerçek oyuncunun açık gitme isteği olmadan go_to becerisi çalıştırılamaz.');
+      violations.push('The go_to skill cannot run without an explicit navigation request from the real player.');
     }
   }
 
   if (response.action === 'deposit') {
     const chestEntityId = response.action_args['chest_entity_id'] as EntityId | undefined;
     if (!chestEntityId) {
-      violations.push('deposit becerisi için "chest_entity_id" zorunludur.');
+      violations.push('The deposit skill requires "chest_entity_id".');
     } else {
       const chest = context.approvedEntities.get(chestEntityId);
       if (!chest || chest.type !== 'chest' || !chest.position) {
-        violations.push(`Doğrulanmış bir sandık kaydı ("${chestEntityId}") olmadan deposit çağrılamaz.`);
+        violations.push(`deposit cannot be called without a verified chest record ("${chestEntityId}").`);
       }
     }
   }
 
-  // 3. Hafiza karari (memory_decision) guvenlik denetimleri
+  // 3. Memory decision (memory_decision) safety checks
   const memDec = response.memory_decision;
   if (memDec.decision !== 'none') {
     if (context.memoryMode === 'M0') {
-      violations.push('M0 kipinde kalıcı hafıza adayı işlenemez veya onaylanamaz.');
+      violations.push('Persistent memory candidates cannot be processed or approved in M0 mode.');
     }
 
     const candId = memDec.candidate_id as CandidateId;
     if (!context.pendingCandidates.has(candId)) {
-      violations.push(`Bilinmeyen hafıza adayı kimliği: "${candId}".`);
+      violations.push(`Unknown memory candidate ID: "${candId}".`);
     }
 
     if (memDec.decision === 'direct_approve' && !hasDirectMemoryApproval(context.playerMessage)) {
-      violations.push('Açık "bunu hatırla" benzeri doğrudan oyuncu komutu olmadan direct_approve kararı verilemez.');
+      violations.push('direct_approve cannot be decided without an explicit "remember this"-style direct player command.');
     }
   }
 

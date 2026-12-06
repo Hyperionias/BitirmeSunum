@@ -1,21 +1,22 @@
 /**
- * orchestrator.ts - CompanionOrchestrator: botun ana tur akisi.
+ * orchestrator.ts - CompanionOrchestrator: the bot's main turn flow.
  *
- * Oyuncu mesajini alir; dur/onay/ret komutlarini, hafiza adayi cikarimini,
- * M0/M1/M2 hafiza getirmeyi, model yanitini, guard denetimini ve izinli beceri
- * yurutmesini sirayla yonetir.
+ * Receives a player message and handles, in order: stop/approve/reject commands,
+ * memory candidate extraction, M0/M1/M2 memory retrieval, the model response,
+ * guard checks and allowed skill execution.
  *
- * Girdi: oyuncu adi, mesaj ve konum; ayrica yapilandirma, dunya, beceri
- * yurutucu ve model adaptoru bagimliliklari.
- * Cikti: OrchestratorTurnResult (durum, yanit, beceri sonucu, getirilen kanitlar).
+ * Input: player name, message and position; plus config, world, skill
+ * executor and model adapter dependencies.
+ * Output: OrchestratorTurnResult (status, reply, skill result, retrieved evidence).
  *
- * Projedeki rolu: gozlem, hafiza, model ve beceri katmanlarini birlestiren merkez.
+ * Role in the project: hub tying together observation, memory, model and skill layers.
  */
 
+import { placeKindOf } from '../memory/place-kind.js';
 import type { AppConfig, MemoryMode } from '../config/schema.js';
 import { isAuthorizedPlayer, UnauthorizedPlayerError } from '../bot/owner.js';
 import { BotLifecycleManager } from '../bot/lifecycle.js';
-import { extractMemoryCandidate } from '../conversation/candidate-extractor.js';
+import { extractMemoryCandidate, type ExtractionContext } from '../conversation/candidate-extractor.js';
 import { ConfirmationManager } from '../conversation/confirmation.js';
 import { RecentMessages } from '../conversation/recent-messages.js';
 import type {
@@ -42,7 +43,7 @@ import { WorldObserver } from '../observation/observer.js';
 import type { SkillExecutor, SkillResult, SkillWorldAdapter } from '../skills/contracts.js';
 import { evaluateAgentGuards } from './guards.js';
 
-/** Model yanitini ureten adaptor; embedText istege baglidir. */
+/** Adapter producing the model response; embedText is optional. */
 export interface OrchestratorModelAdapter {
   generateResponse: (input: {
     readonly memoryMode: MemoryMode;
@@ -56,7 +57,7 @@ export interface OrchestratorModelAdapter {
   embedText?: ((text: string) => Promise<Float32Array>) | undefined;
 }
 
-/** Orchestrator'un kurulum icin gereksindigi bagimliliklar. */
+/** Dependencies the orchestrator needs for setup. */
 export interface CompanionOrchestratorDependencies {
   readonly config: AppConfig;
   readonly world: SkillWorldAdapter;
@@ -70,9 +71,13 @@ export interface CompanionOrchestratorDependencies {
   } | undefined;
   readonly policyMode?: 'F0' | 'F1' | undefined;
   readonly policyInference?: PolicyInference | undefined;
+  // Optional LLM candidate detector; returns undefined on failure (keyword extractor is used then).
+  readonly candidateDetector?:
+    | ((message: string, context: ExtractionContext) => Promise<MemoryCandidate | null | undefined>)
+    | undefined;
 }
 
-/** Bir oyuncu turunun sonucu. */
+/** Result of a player turn. */
 export interface OrchestratorTurnResult {
   readonly status: 'executed' | 'confirmation_handled' | 'guard_rejected' | 'stopped';
   readonly reply: string;
@@ -84,17 +89,18 @@ export interface OrchestratorTurnResult {
   readonly guardViolations?: readonly string[] | undefined;
 }
 
-// Embedding modeli yoksa kullanilan varsayilan (sifir) vektor.
+// Default vector used when no embedding model is available.
 function defaultZeroEmbedding(): Float32Array {
   return new Float32Array([1, 0, 0, 0]);
 }
 
-/** Gozlem, hafiza, model ve beceriyi birlestiren ana sinif. */
+/** Main class combining observation, memory, model and skills. */
 export class CompanionOrchestrator {
   private readonly config: AppConfig;
   private readonly world: SkillWorldAdapter;
   private readonly skillExecutor: SkillExecutor;
   private readonly model: OrchestratorModelAdapter;
+  private readonly candidateDetector: CompanionOrchestratorDependencies['candidateDetector'];
   private readonly memoryStore: MemoryStoreManager | undefined;
   private readonly lifecycle: BotLifecycleManager;
   private readonly observer: WorldObserver;
@@ -109,12 +115,13 @@ export class CompanionOrchestrator {
   private readonly embeddings = new Map<string, Float32Array>();
   private readonly activeCandidates = new Map<CandidateId, MemoryCandidate>();
 
-  // Bagimliliklari atar ve alt bilesenleri olusturur.
+  // Assigns dependencies and creates subcomponents.
   constructor(deps: CompanionOrchestratorDependencies) {
     this.config = deps.config;
     this.world = deps.world;
     this.skillExecutor = deps.skillExecutor;
     this.model = deps.model;
+    this.candidateDetector = deps.candidateDetector;
     this.memoryStore = deps.memoryStore;
     this.lifecycle = new BotLifecycleManager(deps.config);
     this.observer = new WorldObserver(deps.world, deps.config.observation.max_distance_blocks);
@@ -133,7 +140,7 @@ export class CompanionOrchestrator {
     }
   }
 
-  // Blok gozlem adaylarini gozlemciye isler ve yeni olaylari kaydeder.
+  // Feeds block observation candidates to the observer and records new events.
   public async observeWorld(candidates: readonly BlockObservationCandidate[]): Promise<number> {
     let recorded = 0;
     for (const block of candidates) {
@@ -148,7 +155,7 @@ export class CompanionOrchestrator {
     return recorded;
   }
 
-  // Onaylanmis varliklari kimlige gore esleyen salt okunur harita dondurur.
+  // Returns a read-only map of approved entities by ID.
   public getApprovedEntitiesMap(): ReadonlyMap<EntityId, Entity> {
     const map = new Map<EntityId, Entity>();
     for (const ent of this.entities) {
@@ -157,30 +164,50 @@ export class CompanionOrchestrator {
     return map;
   }
 
-  // Son konusma penceresini dondurur.
+  // Returns all approved entities.
+  public getApprovedEntities(): readonly Entity[] {
+    return this.entities;
+  }
+
+  // Returns all approved graph relations.
+  public getApprovedRelations(): readonly Relation[] {
+    return this.relations;
+  }
+
+  // Returns the recent conversation window.
   public getRecentMessages(): readonly string[] {
     return this.recentMessages.getRecentMessages();
   }
 
-  // Oyuncu mesajini alir ve tam tur akisini yurutur.
+  // Returns the formatted recent conversation text.
+  public getRecentConversationText(): string {
+    return this.recentMessages.formatForPrompt();
+  }
+
+  // Returns a read-only view of the entity embeddings map.
+  public getEmbeddings(): ReadonlyMap<string, Float32Array> {
+    return this.embeddings;
+  }
+
+  // Receives a player message and runs the full turn flow.
   public async handlePlayerMessage(
     playerName: string,
     messageText: string,
     playerPosition?: Position,
   ): Promise<OrchestratorTurnResult> {
     if (!isAuthorizedPlayer(playerName, this.config)) {
-      throw new UnauthorizedPlayerError(`Yetkisiz oyuncu ("${playerName}") mesajı reddedildi.`);
+      throw new UnauthorizedPlayerError(`Message from unauthorized player ("${playerName}") rejected.`);
     }
 
-    const trimmed = messageText.trim();
+    let trimmed = messageText.trim();
     const memoryMode = this.config.memory_mode;
 
-    // 1. Oncelikli "stop" kontrolu: Hareketi ve bekleyen gorevleri derhal durdurur.
-    if (/^(dur|stop|iptal et|bekle)$/i.test(trimmed)) {
-      this.lifecycle.cancelActiveSkill('Oyuncu durdurma komutu verdi.');
+    // 1. Priority "stop" check: immediately halts movement and pending tasks.
+    if (/^(stop|wait|cancel|halt)$/i.test(trimmed)) {
+      this.lifecycle.cancelActiveSkill('Player issued a stop command.');
       await this.skillExecutor.stop();
       this.recentMessages.addMessage({ sender: 'player', text: trimmed, position: playerPosition });
-      const stopReply = 'Anlaşıldı, tüm hareket ve görevleri durdurdum.';
+      const stopReply = 'Understood, I stopped all movement and tasks.';
       this.recentMessages.addMessage({ sender: 'bot', text: stopReply });
       return {
         status: 'stopped',
@@ -190,26 +217,47 @@ export class CompanionOrchestrator {
       };
     }
 
-    // 2. Bekleyen hafiza adayi icin onay / ret yaniti kontrolu
+    // 2. Approve / reject reply check for a pending memory candidate
+    // If a command arrives with the approval, the reply is prefixed with it.
+    let confirmationPrefix: string | undefined;
+    // After yes/no, the original message that triggered the question is executed as a command.
+    let skipCandidateExtraction = false;
+    const originalCommandOf = (candidate: MemoryCandidate): string | undefined => {
+      const text = candidate.summary.trim();
+      // Only imperative requests are re-run as commands; statements ("found us a cave") are not.
+      return /^(please\s+)?(can you|could you|would you|go|lead|take|bring|make|craft|build|put|get|give|open|close|come|follow|mine|dig|kill|attack|cook|smelt|eat|sleep|place|show|guide|collect|chop|wear|equip|drop|walk|run|look|help)\b/i.test(text)
+        ? text
+        : undefined;
+    };
+    let preAddedPlayerEntry: ReturnType<RecentMessages['addMessage']> | undefined;
     if (memoryMode !== 'M0' && this.confirmations.hasPending()) {
       const confResult = this.confirmations.handlePlayerResponse(playerName, trimmed);
       if (confResult.status === 'approved' && confResult.candidate) {
-        this.recentMessages.addMessage({ sender: 'player', text: trimmed, position: playerPosition });
+        preAddedPlayerEntry = this.recentMessages.addMessage({ sender: 'player', text: trimmed, position: playerPosition });
+        if (this.memoryStore && confResult.event) {
+          await this.memoryStore.appendEvent(confResult.event);
+        }
         await this.commitCandidateToMemory(confResult.candidate);
         if (this.memoryStore && confResult.feedback) {
           await this.memoryStore.appendFeedback(confResult.feedback);
         }
         this.recentMessages.addMessage({ sender: 'bot', text: confResult.message });
-        return {
-          status: 'confirmation_handled',
-          reply: confResult.message,
-          retrievedEvidenceIds: [],
-          retrievedTokens: 0,
-          candidate: confResult.candidate,
-        };
-      }
-      if (confResult.status === 'rejected' && confResult.candidate) {
-        this.recentMessages.addMessage({ sender: 'player', text: trimmed, position: playerPosition });
+        const deferred = confResult.residualText ?? originalCommandOf(confResult.candidate);
+        if (!deferred) {
+          return {
+            status: 'confirmation_handled',
+            reply: confResult.message,
+            retrievedEvidenceIds: [],
+            retrievedTokens: 0,
+            candidate: confResult.candidate,
+          };
+        }
+        skipCandidateExtraction = confResult.residualText === undefined;
+        // The same message also has a real command ("ok follow me"): approval is handled, the command is not swallowed.
+        confirmationPrefix = confResult.message;
+        trimmed = deferred;
+      } else if (confResult.status === 'rejected' && confResult.candidate) {
+        preAddedPlayerEntry = this.recentMessages.addMessage({ sender: 'player', text: trimmed, position: playerPosition });
         this.activeCandidates.delete(confResult.candidate.candidate_id);
         if (this.memoryStore) {
           await this.memoryStore.appendCandidate(confResult.candidate);
@@ -218,36 +266,50 @@ export class CompanionOrchestrator {
           }
         }
         this.recentMessages.addMessage({ sender: 'bot', text: confResult.message });
-        return {
-          status: 'confirmation_handled',
-          reply: confResult.message,
-          retrievedEvidenceIds: [],
-          retrievedTokens: 0,
-          candidate: confResult.candidate,
-        };
+        const deferred = confResult.residualText ?? originalCommandOf(confResult.candidate);
+        if (!deferred) {
+          return {
+            status: 'confirmation_handled',
+            reply: confResult.message,
+            retrievedEvidenceIds: [],
+            retrievedTokens: 0,
+            candidate: confResult.candidate,
+          };
+        }
+        skipCandidateExtraction = confResult.residualText === undefined;
+        confirmationPrefix = confResult.message;
+        trimmed = deferred;
       }
     }
 
-    // 3. Mesaji son 6 konusma penceresine ekle
-    const msgEntry = this.recentMessages.addMessage({
+    // 3. Add the message to the last-6 conversation window
+    // Not re-added if already added during the confirmation step.
+    const msgEntry = preAddedPlayerEntry ?? this.recentMessages.addMessage({
       sender: 'player',
       text: trimmed,
       position: playerPosition,
     });
 
-    // 4. Hafiza adayi cikarimi ve politika karari (yalnizca M1 / M2 kiplerinde)
+    // 4. Memory candidate extraction and policy decision (M1 / M2 modes only)
     let extractedCandidate: MemoryCandidate | undefined;
     let suggestedPolicyAction: PolicyAction | 'direct_approve' | undefined;
 
-    if (memoryMode !== 'M0') {
+    if (memoryMode !== 'M0' && !skipCandidateExtraction) {
       const botState = this.world.getBotState();
-      const rawCandidate = extractMemoryCandidate(trimmed, {
+      const extractionContext: ExtractionContext = {
         eventId: msgEntry.event_id,
         position: playerPosition ?? botState.position,
         worldId: botState.world_id,
         dimension: botState.dimension,
         existingEntityNames: this.entities.map((e) => e.name),
-      });
+      };
+      // The LLM detector reads the whole sentence; the keyword extractor is the deterministic fallback.
+      let rawCandidate: MemoryCandidate | null | undefined = this.candidateDetector
+        ? await this.candidateDetector(trimmed, extractionContext)
+        : undefined;
+      if (rawCandidate === undefined) {
+        rawCandidate = extractMemoryCandidate(trimmed, extractionContext);
+      }
 
       if (rawCandidate) {
         if (rawCandidate.policy_action === 'direct_approve') {
@@ -278,11 +340,11 @@ export class CompanionOrchestrator {
       }
     }
 
-    // 5. Hafiza getirme (M0 / M1 / M2) - Ortak 700 token butcesi
+    // 5. Memory retrieval (M0 / M1 / M2) - shared 700 token budget
     const botState = this.world.getBotState();
     const m0Context = buildM0RetrievalContext(botState, this.recentMessages);
 
-    let memoryRetrievalPrompt = 'M0 kipi: Kalıcı hafıza kapalı.';
+    let memoryRetrievalPrompt = 'M0 mode: persistent memory disabled.';
     let retrievedEvidenceIds: readonly EventId[] = [];
     let retrievedTokens = 0;
 
@@ -317,7 +379,7 @@ export class CompanionOrchestrator {
       }
     }
 
-    // 6. Model yaniti uretimi ve Guard kontrolleri
+    // 6. Model response generation and guard checks
     const rawModelOutput = await this.model.generateResponse({
       memoryMode,
       playerMessage: trimmed,
@@ -339,11 +401,11 @@ export class CompanionOrchestrator {
     });
 
     if (!guardCheck.allowed || !guardCheck.sanitizedResponse) {
-      const fallbackReply = 'Bu işlem için yeterli doğrulanmış kanıt veya oyuncu onayı bulunmuyor; bilmiyorum.';
+      const fallbackReply = "There is not enough verified evidence or player approval for this action; I don't know.";
       this.recentMessages.addMessage({ sender: 'bot', text: fallbackReply });
       return {
         status: 'guard_rejected',
-        reply: fallbackReply,
+        reply: confirmationPrefix ? `${confirmationPrefix} ${fallbackReply}` : fallbackReply,
         retrievedEvidenceIds,
         retrievedTokens,
         candidate: extractedCandidate,
@@ -353,22 +415,27 @@ export class CompanionOrchestrator {
 
     const validResponse = guardCheck.sanitizedResponse;
 
-    // 7. Izinli beceri yurutmesi
+    // 7. Allowed skill execution
     let skillResult: SkillResult | undefined;
     if (validResponse.action !== 'none') {
       const baseContext = this.lifecycle.createSkillContext(this.config.skills.timeout_ms, true);
-      skillResult = await this.skillExecutor.execute(validResponse, {
-        ...baseContext,
-        player_navigation_requested: guardCheck.playerNavigationRequested,
-        max_replans: this.config.skills.max_replans,
-      });
+      try {
+        skillResult = await this.skillExecutor.execute(validResponse, {
+          ...baseContext,
+          player_navigation_requested: guardCheck.playerNavigationRequested,
+          max_replans: this.config.skills.max_replans,
+        });
+      } finally {
+        // Always dispose the skill context so no timer is left dangling.
+        this.lifecycle.disposeSkillContext(baseContext.signal);
+      }
     }
 
     this.recentMessages.addMessage({ sender: 'bot', text: validResponse.reply });
 
     return {
       status: 'executed',
-      reply: validResponse.reply,
+      reply: confirmationPrefix ? `${confirmationPrefix} ${validResponse.reply}` : validResponse.reply,
       response: validResponse,
       skillResult,
       retrievedEvidenceIds,
@@ -377,16 +444,107 @@ export class CompanionOrchestrator {
     };
   }
 
-  // Onaylanan adayi hafizaya yazar ve varlik/iliski listelerini gunceller.
-  private async commitCandidateToMemory(candidate: MemoryCandidate): Promise<Entity> {
+  // Updates an entity's temporal status (e.g. 'depleted' when re-observed empty) in memory and on disk.
+  async markEntityStatus(
+    entityId: EntityId,
+    status: 'active' | 'depleted' | 'updated',
+    evidenceEventId: EventId,
+  ): Promise<Entity | null> {
+    const idx = this.entities.findIndex((e) => e.entity_id === entityId);
+    if (idx === -1) return null;
+    const existing = this.entities[idx]!;
+    const mergedEvidence = existing.evidence_ids.includes(evidenceEventId)
+      ? existing.evidence_ids
+      : [...existing.evidence_ids, evidenceEventId];
+    const updated: Entity = {
+      ...existing,
+      status,
+      updated_at: new Date().toISOString(),
+      evidence_ids: mergedEvidence,
+    };
+    this.entities[idx] = updated;
     if (this.memoryStore) {
-      const committed = await this.memoryStore.commitApprovedCandidate(candidate);
+      await this.memoryStore.updateEntityStatus(entityId, status, evidenceEventId);
+    }
+    return updated;
+  }
+
+  // Removes approved entities ("all" or one ent_ ID) with their relations and embeddings; returns removed names.
+  async forgetEntities(target: string | readonly EntityId[]): Promise<string[]> {
+    const ids = new Set<string>(
+      target === 'all'
+        ? this.entities.map((e) => e.entity_id)
+        : typeof target === 'string'
+          ? [target]
+          : target,
+    );
+    const removed = this.entities.filter((e) => ids.has(e.entity_id));
+    if (removed.length === 0) return [];
+    this.entities = this.entities.filter((e) => !ids.has(e.entity_id));
+    this.relations = this.relations.filter((r) => !ids.has(r.from_entity_id) && !ids.has(r.to_entity_id));
+    for (const id of ids) this.embeddings.delete(id as EntityId);
+    if (this.memoryStore) {
+      await this.memoryStore.saveEntities(this.entities);
+      await this.memoryStore.saveRelations(this.relations);
+    }
+    return removed.map((e) => e.name);
+  }
+
+  private async commitCandidateToMemory(candidate: MemoryCandidate): Promise<Entity> {
+    // A newly approved place of the same kind (e.g. a new "house") replaces the old record instead of duplicating it.
+    const newKind = placeKindOf(candidate.proposed_entity?.name ?? candidate.summary);
+    const newType = candidate.proposed_entity?.type;
+    if (newKind && newType) {
+      const superseded = this.entities
+        .filter((e) => e.type === newType && placeKindOf(e.name) === newKind)
+        .map((e) => e.entity_id);
+      if (superseded.length > 0) await this.forgetEntities(superseded);
+    }
+    const pos = candidate.position ?? candidate.proposed_entity?.position ?? null;
+    const worldId = candidate.proposed_entity?.world_id ?? 'world_main';
+    const dimension = candidate.proposed_entity?.dimension ?? 'overworld';
+
+    // Creates graph relations with existing entities within 32 blocks in the same world and dimension.
+    const relatedEntities: {
+      targetEntityId: EntityId;
+      relationType: 'visited' | 'near' | 'observed_in' | 'deposit_point';
+    }[] = [];
+
+    if (pos) {
+      for (const existing of this.entities) {
+        if (existing.world_id === worldId && existing.dimension === dimension && existing.position) {
+          const dx = existing.position.x - pos.x;
+          const dy = existing.position.y - pos.y;
+          const dz = existing.position.z - pos.z;
+          const dist = Math.sqrt(dx * dx + dy * dy + dz * dz);
+          if (dist <= 32) {
+            const relType =
+              candidate.candidate_type === 'chest_location' || existing.type === 'chest'
+                ? 'deposit_point'
+                : 'near';
+            relatedEntities.push({ targetEntityId: existing.entity_id, relationType: relType });
+          }
+        }
+      }
+    }
+
+    if (this.memoryStore) {
+      const committed = await this.memoryStore.commitApprovedCandidate(candidate, relatedEntities);
       this.entities.push(committed.entity);
       this.relations.push(...committed.relations);
+      if (this.model.embedText) {
+        try {
+          const emb = await this.model.embedText(`${committed.entity.type} ${committed.entity.name}`);
+          this.embeddings.set(committed.entity.entity_id, emb);
+          await this.memoryStore.saveEmbeddingsCache(this.embeddings);
+        } catch {
+          // Embedding errors do not break the memory record.
+        }
+      }
       return committed.entity;
     }
 
-    // Hafiza deposu yoksa dogrudan yerel varlik olusturur.
+    // Without a memory store, creates a local entity directly.
     const entity: Entity = {
       entity_id: `ent_${candidate.candidate_id.replace(/^cand_/, '')}` as EntityId,
       type:
@@ -397,14 +555,22 @@ export class CompanionOrchestrator {
             ? 'resource'
             : 'place'),
       name: candidate.proposed_entity?.name ?? candidate.summary,
-      world_id: candidate.proposed_entity?.world_id ?? 'world_main',
-      dimension: candidate.proposed_entity?.dimension ?? 'overworld',
-      position: candidate.position ?? candidate.proposed_entity?.position ?? null,
+      world_id: worldId,
+      dimension,
+      position: pos,
       evidence_ids: candidate.created_from_event_ids,
       source: 'player_statement',
       observed_at: new Date().toISOString(),
     };
     this.entities.push(entity);
+    if (this.model.embedText) {
+      try {
+        const emb = await this.model.embedText(`${entity.type} ${entity.name}`);
+        this.embeddings.set(entity.entity_id, emb);
+      } catch {
+        // Embedding errors do not break the memory record.
+      }
+    }
     return entity;
   }
 }

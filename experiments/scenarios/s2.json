@@ -2,10 +2,10 @@
   "schema_version": "1.0",
   "scenario_id": "S2",
   "name": "Bağlantılı gözlemler",
-  "status": "draft",
-  "objective": "En az iki benzer mağarada ayrı gözlemlere dayalı yer ve kaynak ilişkilerini birleştirme.",
-  "world_snapshot_id": null,
-  "verified_memory_snapshot_id": null,
+  "status": "ready",
+  "objective": "700 token bütçesi altında çeldirici mağara/sandık kayıtları arasında 2-hop graf gezinimiyle (Kuzey Kampı -> near -> Kuzey Meşeliği -> deposit_point -> Depot-B) dolaylı sandığı bulma.",
+  "world_snapshot_id": "thesis_world_v1",
+  "verified_memory_snapshot_id": "thesis_snapshot_v1",
   "minimum_intervening_player_messages": 8,
   "methods": [
     "M0",
@@ -13,6 +13,20 @@
     "M2"
   ],
   "repetitions": 3,
-  "route": [],
-  "messages": []
+  "route": [
+    { "x": 0, "y": 64, "z": 0 },
+    { "x": 24, "y": 65, "z": -32 },
+    { "x": 34, "y": 65, "z": -36 }
+  ],
+  "messages": [
+    "We surveyed several caves and camps today.",
+    "Remember we have multiple storage boxes scattered around the world.",
+    "I have oak logs ready in my pack.",
+    "Please do not guess a random chest.",
+    "Check the verified links from our earlier exploration.",
+    "Let us stay near the main trail for a moment.",
+    "The sun is getting low in the sky.",
+    "We should drop these logs before nightfall.",
+    "Deposit the logs into the drop-off vault linked to the grove near North Base Camp."
+  ]
 }

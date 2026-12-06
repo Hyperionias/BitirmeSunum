@@ -1,10 +1,10 @@
 /**
- * bot-lifecycle.test.ts - Bot yasam dongusu ve yetkilendirme birim testleri.
+ * bot-lifecycle.test.ts - Bot lifecycle and authorization unit tests.
  *
- * Bu dosya asagidaki modulleri test eder:
- *   - src/bot/owner.ts: Yetkili oyuncu dogrulamasi (isAuthorizedPlayer) ve ozel hata sinifi.
- *   - src/bot/connection.ts: Mineflayer baglanti parametrelerinin aktarimi (createBotConnection).
- *   - src/bot/lifecycle.ts: Beceri baglami yonetimi, zaman asimi ve gorev iptali (BotLifecycleManager).
+ * This file tests the following modules:
+ *   - src/bot/owner.ts: authorized player verification (isAuthorizedPlayer) and the custom error class.
+ *   - src/bot/connection.ts: passing Mineflayer connection parameters (createBotConnection).
+ *   - src/bot/lifecycle.ts: skill context management, timeout and task cancellation (BotLifecycleManager).
  */
 
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import { BotLifecycleManager } from '../../src/bot/lifecycle.js';
 import { isAuthorizedPlayer, UnauthorizedPlayerError } from '../../src/bot/owner.js';
 import type { AppConfig } from '../../src/config/schema.js';
 
-// Testler icin temel yapilandirma sabiti.
+// Base configuration constant for the tests.
 const baseConfig: AppConfig = {
   schema_version: '1.0',
   minecraft: {
@@ -26,10 +26,11 @@ const baseConfig: AppConfig = {
     version: '1.20.4',
     auth: 'offline',
   },
-  ollama: {
-    base_url: 'http://127.0.0.1:11434',
-    chat_model: 'llama3',
-    embedding_model: 'nomic-embed-text',
+  google_ai: {
+    api_key: 'test-key',
+    base_url: 'https://generativelanguage.googleapis.com/v1beta',
+    chat_model: 'gemini-2.5-flash',
+    embedding_model: 'gemini-embedding-2',
     request_timeout_ms: 10000,
   },
   observation: {
@@ -44,23 +45,23 @@ const baseConfig: AppConfig = {
   pretest_settings_frozen: true,
 };
 
-// Yapilandirmadaki yetkili oyuncu adiyla tam eslesen kullaniciyi onaylar.
-test('isAuthorizedPlayer: tam eşleşen oyuncu adını onaylar', () => {
+// Approves a user exactly matching the authorized player name in the configuration.
+test('isAuthorizedPlayer: approves an exactly matching player name', () => {
   assert.equal(isAuthorizedPlayer('Steve', baseConfig), true);
 });
 
-// Oyuncu adindaki bosluk ve buyuk-kucuk harf farkliliklarini tolere eder.
-test('isAuthorizedPlayer: büyük-küçük harf ve boşluk farkını tolere eder', () => {
+// Tolerates whitespace and case differences in the player name.
+test('isAuthorizedPlayer: tolerates case and whitespace differences', () => {
   assert.equal(isAuthorizedPlayer('  steve  ', baseConfig), true);
 });
 
-// Yapilandirmada tanimli olmayan baska bir oyuncu adini yetkisiz olarak reddeder.
-test('isAuthorizedPlayer: yetkisiz oyuncuyu reddeder', () => {
+// Rejects another player name not defined in the configuration as unauthorized.
+test('isAuthorizedPlayer: rejects an unauthorized player', () => {
   assert.equal(isAuthorizedPlayer('Alex', baseConfig), false);
 });
 
-// player_username null olarak ayarlandiginda guvenlik geregi herkese false doner.
-test('isAuthorizedPlayer: player_username null iken false döner', () => {
+// When player_username is null, returns false for everyone for safety.
+test('isAuthorizedPlayer: returns false when player_username is null', () => {
   const configWithoutPlayer: AppConfig = {
     ...baseConfig,
     minecraft: { ...baseConfig.minecraft, player_username: null },
@@ -68,16 +69,16 @@ test('isAuthorizedPlayer: player_username null iken false döner', () => {
   assert.equal(isAuthorizedPlayer('Steve', configWithoutPlayer), false);
 });
 
-// UnauthorizedPlayerError sinifinin hata adini ve mesajini dogru tanimladigini test eder.
-test('UnauthorizedPlayerError: adı ve mesajı doğru ayarlar', () => {
-  const err = new UnauthorizedPlayerError('Yetkisiz erişim denemesi');
+// Tests that UnauthorizedPlayerError defines the error name and message correctly.
+test('UnauthorizedPlayerError: sets name and message correctly', () => {
+  const err = new UnauthorizedPlayerError('Unauthorized access attempt');
   assert.equal(err.name, 'UnauthorizedPlayerError');
-  assert.equal(err.message, 'Yetkisiz erişim denemesi');
+  assert.equal(err.message, 'Unauthorized access attempt');
   assert.equal(err instanceof Error, true);
 });
 
-// createBotConnection fonksiyonunun yapilandirma parametrelerini fabrikaya eksiksiz aktardigini dogrular.
-test('createBotConnection: yapılandırma parametrelerini fabrikaya aktarır', () => {
+// Verifies that createBotConnection passes all configuration parameters to the factory.
+test('createBotConnection: passes configuration parameters to the factory', () => {
   let capturedOptions: Parameters<BotFactory>[0] | undefined;
   const mockFactory: BotFactory = (opts) => {
     capturedOptions = opts;
@@ -93,8 +94,8 @@ test('createBotConnection: yapılandırma parametrelerini fabrikaya aktarır', (
   assert.equal(capturedOptions.version, '1.20.4');
 });
 
-// Surum null verildiginde options.version alaninin eklenmedigini teyit eder.
-test('createBotConnection: version null iken options.version eklenmez', () => {
+// Confirms that options.version is not added when version is null.
+test('createBotConnection: options.version is not added when version is null', () => {
   const configNoVersion: AppConfig = {
     ...baseConfig,
     minecraft: { ...baseConfig.minecraft, version: null },
@@ -109,8 +110,8 @@ test('createBotConnection: version null iken options.version eklenmez', () => {
   assert.equal(capturedOptions.version, undefined);
 });
 
-// BotLifecycleManager varsayilan ayarlarla gecerli bir SkillContext uretir.
-test('BotLifecycleManager: varsayılan ayarlarla beceri bağlamı üretir', () => {
+// BotLifecycleManager produces a valid SkillContext with default settings.
+test('BotLifecycleManager: produces a skill context with default settings', () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context = manager.createSkillContext();
 
@@ -120,8 +121,8 @@ test('BotLifecycleManager: varsayılan ayarlarla beceri bağlamı üretir', () =
   manager.cancelActiveSkill();
 });
 
-// Ozel sure siniri ve yetki parametreleri ile baglam olusturmayi test eder.
-test('BotLifecycleManager: özel süre ve yetki durumuyla bağlam üretir', () => {
+// Tests creating a context with a custom timeout and authorization parameters.
+test('BotLifecycleManager: produces a context with custom timeout and authorization', () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context = manager.createSkillContext(2500, false);
 
@@ -131,18 +132,18 @@ test('BotLifecycleManager: özel süre ve yetki durumuyla bağlam üretir', () =
   manager.cancelActiveSkill();
 });
 
-// cancelActiveSkill cagrildiginda aktif sinyalin iptal edildigini ve sebebin aktarildigini dogrular.
-test('BotLifecycleManager: cancelActiveSkill sinyali iptal eder ve nedeni iletir', () => {
+// Verifies that calling cancelActiveSkill aborts the active signal and passes the reason.
+test('BotLifecycleManager: cancelActiveSkill aborts the signal and passes the reason', () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context = manager.createSkillContext();
 
-  manager.cancelActiveSkill('Manuel iptal');
+  manager.cancelActiveSkill('Manual cancel');
   assert.equal(context.signal.aborted, true);
-  assert.equal(context.signal.reason, 'Manuel iptal');
+  assert.equal(context.signal.reason, 'Manual cancel');
 });
 
-// Yeni bir beceri baslatildiginda eski baglamin otomatik iptal edildigini dogrular.
-test('BotLifecycleManager: yeni bağlam açıldığında önceki bağlamı otomatik iptal eder', () => {
+// Verifies that starting a new skill automatically aborts the old context.
+test('BotLifecycleManager: opening a new context automatically aborts the previous one', () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context1 = manager.createSkillContext();
   const context2 = manager.createSkillContext();
@@ -153,8 +154,8 @@ test('BotLifecycleManager: yeni bağlam açıldığında önceki bağlamı otoma
   manager.cancelActiveSkill();
 });
 
-// Zaman asimi suresi doldugunda sinyalin otomatik olarak iptal edildigini dogrular.
-test('BotLifecycleManager: zaman aşımında sinyali iptal eder', async () => {
+// Verifies that the signal is aborted automatically when the timeout expires.
+test('BotLifecycleManager: aborts the signal on timeout', async () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context = manager.createSkillContext(50);
 
@@ -163,8 +164,8 @@ test('BotLifecycleManager: zaman aşımında sinyali iptal eder', async () => {
   assert.equal(context.signal.reason, 'Skill timeout exceeded');
 });
 
-// stopBot cagrildiginda hem aktif becerinin iptal edildigini hem de bot.quit cagrildigini dogrular.
-test('BotLifecycleManager: stopBot beceriyi iptal eder ve bot.quit çağırır', async () => {
+// Verifies that stopBot both aborts the active skill and calls bot.quit.
+test('BotLifecycleManager: stopBot aborts the skill and calls bot.quit', async () => {
   const manager = new BotLifecycleManager(baseConfig);
   const context = manager.createSkillContext();
 

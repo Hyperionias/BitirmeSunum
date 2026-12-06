@@ -1,25 +1,25 @@
 /**
- * lifecycle.ts - Bot beceri yasam dongusu yoneticisi.
+ * lifecycle.ts - Bot skill lifecycle manager.
  *
- * Aktif beceri icin zaman asimi ve iptal (AbortController) yonetir; yeni beceri
- * baslarken oncekini iptal eder ve gerektiginde botu guvenle kapatir.
+ * Manages timeout and cancellation (AbortController) for the active skill;
+ * cancels the previous skill when a new one starts and safely shuts the bot down.
  *
- * Girdi: AppConfig (beceri zaman asimi) ve istege bagli Bot nesnesi.
- * Cikti: SkillContext (sinyal, zaman asimi, yetki) ve iptal/durdurma islemleri.
+ * Input: AppConfig (skill timeout) and an optional Bot object.
+ * Output: SkillContext (signal, timeout, authorization) and cancel/stop operations.
  */
 
 import type { Bot } from 'mineflayer';
 import type { AppConfig } from '../config/schema.js';
 import type { SkillContext } from '../skills/contracts.js';
 
-/** Aktif becerinin iptal ve zaman asimini yoneten sinif. */
+/** Manages cancellation and timeout of the active skill. */
 export class BotLifecycleManager {
   private activeAbortController: AbortController | undefined;
   private activeTimeoutId: NodeJS.Timeout | undefined;
 
   constructor(private readonly config: AppConfig) {}
 
-  // Yeni beceri baglami olusturur; onceki aktif beceriyi iptal eder.
+  // Creates a new skill context; cancels the previously active skill.
   createSkillContext(timeoutMs?: number, playerAuthorized = true): SkillContext {
     this.cancelActiveSkill('Superseded by new skill');
 
@@ -38,7 +38,19 @@ export class BotLifecycleManager {
     };
   }
 
-  // Zaman asimi zamanlayicisini temizler ve aktif beceriyi iptal eder.
+  // Disposes the timer without aborting when a skill finishes (success/failure).
+  // Cleans up only if the given signal still belongs to the active context, so a
+  // newly started skill's timer is not cleared by mistake.
+  disposeSkillContext(signal: AbortSignal): void {
+    if (this.activeAbortController?.signal !== signal) return;
+    if (this.activeTimeoutId !== undefined) {
+      clearTimeout(this.activeTimeoutId);
+      this.activeTimeoutId = undefined;
+    }
+    this.activeAbortController = undefined;
+  }
+
+  // Clears the timeout timer and cancels the active skill.
   cancelActiveSkill(reason = 'Cancelled'): void {
     if (this.activeTimeoutId !== undefined) {
       clearTimeout(this.activeTimeoutId);
@@ -50,7 +62,7 @@ export class BotLifecycleManager {
     }
   }
 
-  // Aktif beceriyi iptal edip botu guvenle kapattirir.
+  // Cancels the active skill and safely shuts the bot down.
   async stopBot(bot?: Bot): Promise<void> {
     this.cancelActiveSkill('Bot stop command executed');
     if (bot) {

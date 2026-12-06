@@ -2,7 +2,7 @@
 
 Minecraft Java Edition ortamında çalışan Mineflayer tabanlı yoldaş ajanın TypeScript / Node.js kaynak kodlarını, yapılandırma şemalarını ve birim/senaryo testlerini içerir.
 
-**Mevcut durum:** Yapılandırma yükleme/doğrulama, Mineflayer bağlantı ve yaşam döngüsü yönetimi, görüş hattı (`LoS`) filtresi, konuşma ve oyuncu onay akışı, beş izinli beceri yürütücüsü, Ollama istemcisi ve şema doğrulayıcı, eklemeli JSONL / atomik JSON depolama katmanı, `M0`–`M1`–`M2` hafıza getirme yöntemleri, `F0`–`F1` bağlamsal bandit öğrenme modülü ve deney koşucuları birim ve senaryo testleriyle (`125` test) birlikte uygulanmıştır. Canlı oyun koşularına dayalı nihai deney ölçümleri henüz yürütülmemiştir.
+**Mevcut durum:** Yapılandırma yükleme/doğrulama, Mineflayer bağlantı ve yaşam döngüsü yönetimi, görüş hattı (`LoS`) filtresi, konuşma ve oyuncu onay akışı, çift kip (`--mode experiment` 5 beceri / `--mode companion` 26 beceri), Google Cloud API (`gemini-3.5-flash-lite` + `gemini-embedding-2` 768 boyut) istemcisi ve şema doğrulayıcı, eklemeli JSONL / atomik JSON depolama katmanı, `M0`–`M1`–`M2` hafıza getirme yöntemleri, `F0`–`F1` (**Tabular** ve **LinUCB**) bağlamsal bandit öğrenme modülü, 4 panelli canlı tez dashboard'ı ve deney CLI'ları (`exp:train`, `exp:memory`, `exp:memory:offline`) uygulanmıştır. Canlı oyun koşularına ve gerçek Gemini API'ye dayalı nihai deney ölçümleri `npm run exp:memory` ile alınmaya hazırdır.
 
 ## Kurulum
 
@@ -15,7 +15,7 @@ npm run check
 npm run dev
 ```
 
-Derlenmiş başlangıcı çalıştırmak için `npm run build`, ardından `npm start`. `.env` içindeki oyuncu, LAN portu ve Ollama model adlarını gerçek ortamınıza göre belirleyin. Minecraft sürümü `config/app.json` içinde henüz seçilmemiştir. `offline` yalnızca başlangıç LAN ayarıdır; kimlik doğrulama ihtiyacı gerçek sunucuya göre belirlenecek.
+Derlenmiş başlangıcı çalıştırmak için `npm run build`, ardından `npm start`. `.env` içindeki oyuncu, LAN portu ve `GOOGLE_API_KEY` yapılandırmasını gerçek ortamınıza göre belirleyin. Minecraft sürümü `config/app.json` içinde seçilebilir. `offline` yalnızca başlangıç LAN ayarıdır; kimlik doğrulama ihtiyacı gerçek sunucuya göre belirlenecek.
 
 ## Dosya düzeni
 
@@ -30,7 +30,7 @@ project/
     observation/           Mesafe ve görüş hattı (LoS) filtreleri
     conversation/          Son altı mesaj, aday çıkarımı ve onay akışı
     skills/                Beş izinli beceri, iptal ve sonuç kontrolü
-    llm/                   Yanıt şeması, doğrulayıcı, Ollama ve embedding bağlantısı
+    llm/                   Yanıt şeması, doğrulayıcı, Google Gemini ve embedding bağlantısı
     memory/                Aday, doğrulama ve ortak kayıt güncelleme
       retrieval/           M0, M1 ve M2 hafıza getirme modülleri
       graph/               Kanıtlı varlık-ilişki grafı ve 2-adım gezinim

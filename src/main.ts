@@ -1,42 +1,44 @@
 /**
- * main.ts - Uygulamanin giris noktasi.
+ * main.ts - Application entry point.
  *
- * Gorevi: kok dizindeki .env dosyasini yuklemek, config altindaki JSON
- * yapilandirmalari dogrulamak ve baslangic iskeleti durumunu konsola ozet
- * olarak yazmak.
+ * Loads the root .env file, validates the JSON configs under config and
+ * prints a summary of the scaffold status to the console.
  *
- * Girdi: .env dosyasi, config/app.json ve config/experiments.json.
- * Cikti: "scaffold_ready" durumunu iceren JSON; gecersiz yapilandirmada
- *        cikis kodu 1.
+ * Input: .env file, config/app.json and config/experiments.json.
+ * Output: JSON containing the "scaffold_ready" status; exit code 1 on
+ *        invalid configuration.
  *
- * Bu asama yalnizca dogrulamadir; oyun ve model baglantilari acilmaz.
+ * This stage only validates; no game or model connections are opened.
  */
 
 import { config as loadEnv } from 'dotenv';
 import { join } from 'node:path';
 import { loadConfiguration, projectRoot } from './config/load.js';
 
-// .env dosyasini kok dizinden yukler; dosya yoksa hata vermez (quiet: true).
+// Loads .env from the root; does not fail if missing (quiet: true).
 loadEnv({ path: join(projectRoot, '.env'), quiet: true });
 
-// Yapilandirmayi yukler ve dogrulama ozetini konsola yazdirir.
+// Loads the configuration and prints the validation summary.
 try {
   const { app, experiments } = await loadConfiguration();
   console.log(JSON.stringify({
-    status: 'scaffold_ready',
-    message: 'Proje iskeleti ve yapılandırma doğrulandı. Oyun ve model bağlantıları henüz uygulanmadı.',
+    status: 'ready',
+    message: 'Configuration and agent resources validated. Use `npm run live:dashboard`, `npm run exp:train`, or `npm run exp:memory` to run.',
     memory_mode: app.memory_mode,
+    chat_model: app.google_ai.chat_model,
+    embedding_model: app.google_ai.embedding_model,
     planned_memory_evaluations: experiments.memory_comparison.planned_evaluations,
     feedback_experiment_separate: true,
     unresolved_settings: {
       player_username: app.minecraft.player_username === null,
       minecraft_version: app.minecraft.version === null,
-      chat_model: app.ollama.chat_model === null,
-      embedding_model: app.ollama.embedding_model === null,
+      chat_model: app.google_ai.chat_model === null,
+      embedding_model: app.google_ai.embedding_model === null,
+      google_api_key: app.google_ai.api_key === null,
     },
   }, null, 2));
-// Gecersiz yapilandirmada hatayi bildirir ve cikis kodunu 1 yapar.
+// On invalid configuration, reports the error and sets exit code 1.
 } catch (error: unknown) {
-  console.error('Başlangıç yapılandırması geçersiz:', error instanceof Error ? error.message : String(error));
+  console.error('Startup configuration is invalid:', error instanceof Error ? error.message : String(error));
   process.exitCode = 1;
 }

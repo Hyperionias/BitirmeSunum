@@ -1,12 +1,12 @@
 /**
- * stop.ts - Tum hareket ve gorevleri guvenli durdurma becerisi.
+ * stop.ts - Skill for safely stopping all movement and tasks.
  *
- * Bu modul botun hareketini (pathfinder), kazma eylemini, acik konteynerlerini
- * ve etkin gorevlerini sifirlayarak botu sabit konuma gecirir.
+ * This module resets the bot's movement (pathfinder), digging, open containers
+ * and active tasks, bringing the bot to a standstill.
  *
- * Girdi: AgentResponse ('stop' eylemi), SkillContext.
- * Cikti: SkillResult (verified_success veya failed).
- * Rol: Izinli bes temel beceriden biri olup acil durum durdurmasini saglar.
+ * Input: AgentResponse ('stop' action), SkillContext.
+ * Output: SkillResult (verified_success or failed).
+ * Role: one of the five allowed core skills; provides emergency stop.
  */
 
 import type { AgentResponse } from '../llm/response-schema.js';
@@ -17,74 +17,74 @@ import {
   type SkillWorldAdapter,
 } from './contracts.js';
 
-// stop eylemini gerceklestiren ve tum hareketleri sonlandiran sinif.
+// Class that implements the stop action and ends all movement.
 export class StopSkill implements SkillExecutor {
   constructor(
-    // Dunya erisim ve bot kontrol bagdastiricisi.
+    // World access and bot control adapter.
     private readonly world: SkillWorldAdapter,
-    // Gorev iptalinde tetiklenecek opsiyonel geri cagri.
+    // Optional callback triggered on task cancellation.
     private readonly onCancelActiveTask?: (() => void) | undefined,
   ) {}
 
-  // Durdurma komutunu calistirir ve bot konumunun degismedigini dogrular.
+  // Runs the stop command and verifies the bot position did not change.
   async execute(_response: AgentResponse, _context: SkillContext): Promise<SkillResult> {
-    // Islem oncesi konumu kaydet.
+    // Record the position before the operation.
     const posBefore = this.world.getBotState().position;
-    // Tum hareket, gorev ve etkilesimleri durdur.
+    // Stop all movement, tasks and interactions.
     await this.stop();
-    // Islem sonrasi konumu al.
+    // Get the position after the operation.
     const posAfter = this.world.getBotState().position;
 
-    // Botun konumu sabit kalmadiysa basarisiz sonuc dondur.
+    // Return failure if the bot position did not stay fixed.
     if (posBefore.x !== posAfter.x || posBefore.y !== posAfter.y || posBefore.z !== posAfter.z) {
       return {
         status: 'failed',
-        message: 'Durdurma sonrasında bot konumu sabit kalmadı.',
+        message: 'Bot position did not stay fixed after stopping.',
       };
     }
 
-    // Basariyla durduruldugunu dogrula.
+    // Confirm it was stopped successfully.
     return {
       status: 'verified_success',
-      message: 'Etkin görev, hareket, kazma ve açık konteyner güvenli biçimde durduruldu.',
+      message: 'Active task, movement, digging and open container stopped safely.',
     };
   }
 
-  // Tum alt sistemleri guvenli bicimde durdurur ve kaynaklari temizler.
+  // Safely stops all subsystems and cleans up resources.
   async stop(): Promise<void> {
     try {
-      // Varsa aktif gorev denetleyicisini iptal et.
+      // Cancel the active task controller, if any.
       this.onCancelActiveTask?.();
     } catch {
-      // Iptal geri cagrisi hatasi diger temizlik adimlarini engellemez.
+      // A cancel-callback error does not block other cleanup steps.
     }
 
     try {
-      // Pathfinder rotasini ve hedefini temizle.
+      // Clear the pathfinder route and goal.
       this.world.clearPathfinderGoal();
     } catch {
-      // Pathfinder temizligi hatasi yutulur.
+      // Pathfinder cleanup errors are swallowed.
     }
 
     try {
-      // Yon ve hareket kontrol tuslarini sifirla.
+      // Reset direction and movement control keys.
       this.world.clearControlStates();
     } catch {
-      // Kontrol tusu temizligi hatasi yutulur.
+      // Control-key cleanup errors are swallowed.
     }
 
     try {
-      // Kazma veya blok kirma eylemini sonlandir.
+      // End digging or block-breaking.
       this.world.stopDigging();
     } catch {
-      // Kazma durdurma hatasi yutulur.
+      // Dig-stop errors are swallowed.
     }
 
     try {
-      // Acik sandik veya diger konteyner pencerelerini kapat.
+      // Close open chest or other container windows.
       await this.world.closeActiveContainer();
     } catch {
-      // Acik konteyner kapatma hatasi yutulur.
+      // Container close errors are swallowed.
     }
   }
 }

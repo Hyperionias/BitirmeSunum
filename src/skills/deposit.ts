@@ -1,18 +1,18 @@
 /**
- * deposit.ts - Onayli sandiga esya birakma becerisi.
+ * deposit.ts - Skill for depositing items into an approved chest.
  *
- * Bu modul botun envanterindeki izinli esyalari (mese kutugu / oak_log)
- * oyuncu tarafindan onaylanmis bir sandiga guvenli sekilde aktarmasini saglar.
- * Sandik konumu ve dayanak olay kimligi onayli hafizada dogrulanir;
- * esya transferi sonrasinda hem bot envanterinin azaldigi hem sandik
- * iceriginin arttigi cift tarafli olarak dogrulanir.
+ * This module lets the bot safely transfer allowed items in its inventory (oak logs / oak_log)
+ * into a chest approved by the player.
+ * The chest position and evidence event ID are verified in approved memory;
+ * after the transfer, both the bot inventory decrease and the chest content
+ * increase are verified two-way.
  *
- * Girdi: AgentResponse ('deposit' eylemi ve chest_entity_id), SkillContext.
- * Cikti: SkillResult (verified_success veya failed/cancelled/timed_out).
- * Rol: Izinli bes temel beceriden biri olan sandiga esya depolamayi yonetir.
+ * Input: AgentResponse ('deposit' action and chest_entity_id), SkillContext.
+ * Output: SkillResult (verified_success or failed/cancelled/timed_out).
+ * Role: manages chest deposit, one of the five allowed core skills.
  */
 
-import type { EntityId } from '../domain/types.js';
+import type { EntityId, Position } from '../domain/types.js';
 import type { AgentResponse } from '../llm/response-schema.js';
 import { OAK_LOG_ITEM_NAME } from './collect-oak.js';
 import {
@@ -26,77 +26,107 @@ import {
   type SkillWorldAdapter,
 } from './contracts.js';
 
-// Sandiga yaklasma kabul mesafesi (blok cinsinden).
+// Chest approach acceptance distance (in blocks).
 export const CHEST_APPROACH_RADIUS_BLOCKS = 2;
-// Sandikla etkilesim icin azami izin verilen mesafe.
+// Maximum allowed distance for chest interaction.
 export const CHEST_INTERACTION_MAX_BLOCKS = 4;
-// Varsayilan rota yeniden planlama (replan) hakki.
+// Default route replan allowance.
 export const DEFAULT_DEPOSIT_MAX_REPLANS = 2;
+// Maximum distance from a recorded chest coordinate to search for a visible chest block.
+export const NEARBY_CHEST_RESOLVE_RADIUS_BLOCKS = 6;
 
-// Onayli sandiga esya aktarim is akisini yoneten beceri sinifi.
+/** Candidate chest block evaluated for line-of-sight visibility and proximity. */
+export interface VisibleChestCandidate {
+  readonly position: Position;
+  readonly visible: boolean;
+}
+
+/**
+ * Selects the nearest line-of-sight visible chest within maxRadiusBlocks of a recorded
+ * position (handles memories recorded at the player's standing spot next to a chest).
+ */
+export function selectNearestVisibleChest(
+  recordedPosition: Position,
+  candidates: readonly VisibleChestCandidate[],
+  maxRadiusBlocks = NEARBY_CHEST_RESOLVE_RADIUS_BLOCKS,
+): Position | null {
+  let bestPos: Position | null = null;
+  let bestDist = Infinity;
+  for (const candidate of candidates) {
+    if (!candidate.visible) continue;
+    const dist = euclideanDistance3D(recordedPosition, candidate.position);
+    if (dist <= maxRadiusBlocks && dist < bestDist) {
+      bestDist = dist;
+      bestPos = candidate.position;
+    }
+  }
+  return bestPos;
+}
+
+// Skill class managing the item transfer workflow to an approved chest.
 export class DepositSkill implements SkillExecutor {
   constructor(
-    // Dunya erisim ve sandik etkilesim bagdastiricisi.
+    // World access and chest interaction adapter.
     private readonly world: SkillWorldAdapter,
-    // Sandiga birakilmasina izin verilen esya adi.
+    // Item name allowed to be deposited into the chest.
     private readonly allowedItemName = OAK_LOG_ITEM_NAME,
   ) {}
 
-  // Sandiga esya birakma islemini dogrular, yurutur ve degisimi teyit eder.
+  // Validates and runs the deposit operation and confirms the change.
   async execute(response: AgentResponse, context: SkillContext): Promise<SkillResult> {
-    // Eylem adi 'deposit' degilse hemen reddet.
+    // Reject immediately if the action name is not 'deposit'.
     if (response.action !== 'deposit') {
-      return { status: 'failed', message: 'Geçersiz beceri çağrısı: deposit bekleniyordu.' };
+      return { status: 'failed', message: 'Invalid skill call: expected deposit.' };
     }
 
-    // Yetkisiz oyuncu komutuysa reddet.
+    // Reject if the command is from an unauthorized player.
     if (!context.player_authorized) {
-      return { status: 'failed', message: 'Yetkisiz oyuncu için sandığa bırakma başlatılamaz.' };
+      return { status: 'failed', message: 'Cannot start chest deposit for an unauthorized player.' };
     }
 
-    // chest_entity_id argumanini kontrol et.
+    // Check the chest_entity_id argument.
     const rawChestId = response.action_args['chest_entity_id'];
     if (typeof rawChestId !== 'string' || !rawChestId.startsWith('ent_')) {
-      return { status: 'failed', message: 'Geçersiz veya eksik chest_entity_id.' };
+      return { status: 'failed', message: 'Invalid or missing chest_entity_id.' };
     }
 
     const chestEntityId = rawChestId as EntityId;
-    // Sandik kaydini yalnizca onayli hafizadan coz.
+    // Resolve the chest record only from approved memory.
     const chestEntity = this.world.resolveApprovedEntity(chestEntityId);
 
-    // Sandik onayli hafizada bulunamazsa reddet.
+    // Reject if the chest is not found in approved memory.
     if (!chestEntity) {
       return {
         status: 'failed',
-        message: `Sandık kaydı (${chestEntityId}) onaylı hafızada bulunamadı.`,
+        message: `Chest record (${chestEntityId}) not found in approved memory.`,
       };
     }
 
-    // Hedef kayit sandik turunde degilse reddet.
+    // Reject if the target record is not of chest type.
     if (chestEntity.type !== 'chest') {
       return {
         status: 'failed',
-        message: `Hedef kayıt (${chestEntityId}) bir sandık değil (tip: ${chestEntity.type}).`,
+        message: `Target record (${chestEntityId}) is not a chest (type: ${chestEntity.type}).`,
       };
     }
 
-    // Dogrulanmis dayanak olay kimligi (kanit) yoksa reddet.
+    // Reject if there is no verified evidence event ID.
     if (chestEntity.evidence_ids.length === 0) {
       return {
         status: 'failed',
-        message: `Sandık kaydı (${chestEntityId}) için doğrulanmış dayanak olay kimliği yok.`,
+        message: `No verified evidence event ID for chest record (${chestEntityId}).`,
       };
     }
 
-    // Sandigin konumu bilinmiyorsa reddet.
+    // Reject if the chest position is unknown.
     if (chestEntity.position === null) {
       return {
         status: 'failed',
-        message: `Sandık kaydının (${chestEntityId}) konumu bilinmiyor.`,
+        message: `Position of chest record (${chestEntityId}) is unknown.`,
       };
     }
 
-    // Bot ile sandigin ayni dunya ve boyutta oldugunu dogrula.
+    // Verify the bot and the chest are in the same world and dimension.
     const botInitial = this.world.getBotState();
     if (
       botInitial.world_id !== chestEntity.world_id ||
@@ -104,33 +134,33 @@ export class DepositSkill implements SkillExecutor {
     ) {
       return {
         status: 'failed',
-        message: `Sandık (${chestEntityId}) farklı dünya veya boyutta (${chestEntity.world_id}/${chestEntity.dimension}).`,
+        message: `Chest (${chestEntityId}) is in a different world or dimension (${chestEntity.world_id}/${chestEntity.dimension}).`,
       };
     }
 
-    // Botun envanterinde birakilacak esya var mi kontrol et.
+    // Check whether the bot inventory has the item to deposit.
     const initialBotItemCount = this.world.getInventoryItemCount(this.allowedItemName);
     if (initialBotItemCount <= 0) {
       return {
         status: 'failed',
-        message: `Envanterde bırakılacak izinli eşya (${this.allowedItemName}) yok.`,
+        message: `No allowed item (${this.allowedItemName}) in inventory to deposit.`,
       };
     }
 
     const chestPosition = chestEntity.position;
     const maxReplans = context.max_replans ?? DEFAULT_DEPOSIT_MAX_REPLANS;
 
-    // Zaman asimi ve iptal korumasi altinda depolama akisini calistir.
+    // Run the deposit workflow under timeout and cancellation protection.
     const outcome = await runWithTimeoutAndAbort(async (signal) => {
       let chestSession: ChestSession | undefined;
       try {
         let attempt = 0;
         let lastMoveError: string | undefined;
 
-        // Sandiga yaklasma rotasini planla ve yuru.
+        // Plan and walk the route to the chest.
         while (attempt <= maxReplans) {
           if (signal.aborted) {
-            return classifyAbortSignal(signal, 'Sandığa bırakma görevi iptal edildi.');
+            return classifyAbortSignal(signal, 'Chest deposit task was cancelled.');
           }
           try {
             await this.world.moveToPosition(chestPosition, CHEST_APPROACH_RADIUS_BLOCKS, signal);
@@ -138,22 +168,22 @@ export class DepositSkill implements SkillExecutor {
             break;
           } catch (err) {
             if (signal.aborted) {
-              return classifyAbortSignal(signal, 'Sandığa bırakma görevi iptal edildi.');
+              return classifyAbortSignal(signal, 'Chest deposit task was cancelled.');
             }
             lastMoveError = err instanceof Error ? err.message : String(err);
             attempt++;
           }
         }
 
-        // Sandiga ulasilamadiysa hata dondur.
+        // Return an error if the chest could not be reached.
         if (lastMoveError !== undefined) {
           return {
             status: 'failed' as const,
-            message: `Sandığa (${chestEntityId}) ulaşılamadı (${maxReplans} yeniden planlama denendi): ${lastMoveError}`,
+            message: `Could not reach chest (${chestEntityId}) (${maxReplans} replans attempted): ${lastMoveError}`,
           };
         }
 
-        // Sandik yanindayken dunya ve boyut kontrolu yap.
+        // Check world and dimension while next to the chest.
         const botAtChest = this.world.getBotState();
         if (
           botAtChest.world_id !== chestEntity.world_id ||
@@ -161,60 +191,60 @@ export class DepositSkill implements SkillExecutor {
         ) {
           return {
             status: 'failed' as const,
-            message: 'Sandık yanında dünya veya boyut uyuşmazlığı tespit edildi.',
+            message: 'World or dimension mismatch detected next to the chest.',
           };
         }
 
-        // Sandiga olan son mesafeyi denetle.
+        // Check the final distance to the chest.
         const distance = euclideanDistance3D(botAtChest.position, chestPosition);
         if (distance > CHEST_INTERACTION_MAX_BLOCKS) {
           return {
             status: 'failed' as const,
-            message: `Sandık etkileşim mesafesinde değil (${distance.toFixed(2)} > ${CHEST_INTERACTION_MAX_BLOCKS} blok).`,
+            message: `Chest is not within interaction distance (${distance.toFixed(2)} > ${CHEST_INTERACTION_MAX_BLOCKS} blocks).`,
           };
         }
 
-        // Sandigi acmadan once botun esya sayisini kaydet.
+        // Record the bot's item count before opening the chest.
         const botCountBefore = this.world.getInventoryItemCount(this.allowedItemName);
-        // Sandik etkilesim oturumu ac.
+        // Open a chest interaction session.
         chestSession = await this.world.openChestSession(chestPosition, signal);
-        // Sandiktaki mevcut esya sayisini kaydet.
+        // Record the current item count in the chest.
         const chestCountBefore = chestSession.getChestItemCount(this.allowedItemName);
 
-        // Esyalari sandiga transfer et.
+        // Transfer items into the chest.
         await chestSession.depositItems(this.allowedItemName, botCountBefore, signal);
 
         if (signal.aborted) {
-          return classifyAbortSignal(signal, 'Sandığa bırakma görevi iptal edildi.');
+          return classifyAbortSignal(signal, 'Chest deposit task was cancelled.');
         }
 
-        // Transfer sonrasi sayimlari al.
+        // Take counts after the transfer.
         const botCountAfter = this.world.getInventoryItemCount(this.allowedItemName);
         const chestCountAfter = chestSession.getChestItemCount(this.allowedItemName);
 
-        // Degisim farklarini hesapla.
+        // Compute the deltas.
         const botDelta = botCountBefore - botCountAfter;
         const chestDelta = chestCountAfter - chestCountBefore;
 
-        // Hem envanter azalmis hem sandik ayni miktarda artmis olmali.
+        // The inventory must have decreased and the chest increased by the same amount.
         if (botDelta <= 0 || chestDelta <= 0 || botDelta !== chestDelta) {
           return {
             status: 'failed' as const,
-            message: `Sandık ve envanter değişimi doğrulanamadı (envanter azalışı: ${botDelta}, sandık artışı: ${chestDelta}).`,
+            message: `Chest and inventory change could not be verified (inventory decrease: ${botDelta}, chest increase: ${chestDelta}).`,
           };
         }
 
         return {
           status: 'verified_success' as const,
-          message: `${chestDelta} adet ${this.allowedItemName} onaylı sandığa (${chestEntityId}) bırakıldı ve sandık içeriği artışı doğrulandı.`,
+          message: `Deposited ${chestDelta} ${this.allowedItemName} into the approved chest (${chestEntityId}) and verified the chest content increase.`,
         };
       } finally {
-        // Sandik oturumunu guvenle kapat.
+        // Safely close the chest session.
         if (chestSession !== undefined) {
           try {
             await chestSession.close();
           } catch {
-            // Konteyner kapatma hatasi yutulur.
+            // Container close errors are swallowed.
           }
         }
         await this.stop();
@@ -224,22 +254,22 @@ export class DepositSkill implements SkillExecutor {
     return outcome.ok ? outcome.value : outcome.result;
   }
 
-  // Tum hareket ve konteyner etkilesimlerini sifirlar.
+  // Resets all movement and container interactions.
   async stop(): Promise<void> {
     try {
       await this.world.closeActiveContainer();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
     try {
       this.world.clearPathfinderGoal();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
     try {
       this.world.clearControlStates();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
   }
 }

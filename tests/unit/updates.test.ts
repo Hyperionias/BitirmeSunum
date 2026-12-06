@@ -1,10 +1,10 @@
 /**
- * updates.test.ts - Kalici hafiza depolama ve guncelleme birim testleri.
+ * updates.test.ts - Persistent memory storage and update unit tests.
  *
- * Bu dosya src/memory/updates.ts modulunun MemoryStoreManager sinifini test eder:
- *   - Onaylanmamis adaylarin kalici depoya yazilmasinin engellenmesi,
- *   - Onayli adaylarin atomik olarak entities.json ve candidates.jsonl dosyalarina yazilmasi,
- *   - Guncel anlik goruntu (snapshot) yuklemesinin dogrulanmasi.
+ * This file tests the MemoryStoreManager class of src/memory/updates.ts:
+ *   - preventing unapproved candidates from being written to the persistent store,
+ *   - atomic writing of approved candidates to entities.json and candidates.jsonl,
+ *   - verifying the current snapshot load.
  */
 
 import { describe, it } from 'node:test';
@@ -17,8 +17,8 @@ import type { MemoryCandidate } from '../../src/domain/types.js';
 import { MemoryStoreManager } from '../../src/memory/updates.js';
 
 describe('MemoryStoreManager Tests', () => {
-  // Onay durumu pending olan adaylarin kalici hafizaya yazilmasini engeller.
-  it('onaylanmamış adayı kalıcı hafızaya kaydetmeyi reddeder', async () => {
+  // Prevents candidates with pending approval status from being written to persistent memory.
+  it('refuses to save an unapproved candidate to persistent memory', async () => {
     const tempDir = await mkdtemp(join(tmpdir(), 'mem-test-'));
     try {
       const store = new MemoryStoreManager(tempDir);
@@ -27,24 +27,24 @@ describe('MemoryStoreManager Tests', () => {
         candidate_id: `cand_${randomUUID()}`,
         created_from_event_ids: [`evt_${randomUUID()}`],
         candidate_type: 'resource_location',
-        summary: 'Onaysız elmas',
+        summary: 'Unapproved diamond',
         features: {} as any,
         policy_action: 'ask_confirmation',
         status: 'pending',
       };
 
-      // Onaysiz aday yazilmak istendiginde hata firlatmalidir.
+      // Writing an unapproved candidate must throw.
       await assert.rejects(
         async () => store.commitApprovedCandidate(pendingCand),
-        /Onaylanmamış hafıza adayı/,
+        /Unapproved memory candidate/,
       );
     } finally {
       await rm(tempDir, { recursive: true, force: true });
     }
   });
 
-  // Onaylanmis adayin atomik JSON yazimiyla depoya eklendigini ve snapshot ile okunabildigini test eder.
-  it('onaylı adayı doğrulanmış entities.json içine atomik yazar ve snapshot yükler', async () => {
+  // Tests that an approved candidate is added via atomic JSON write and readable from the snapshot.
+  it('atomically writes an approved candidate into verified entities.json and loads the snapshot', async () => {
     const tempDir = await mkdtemp(join(tmpdir(), 'mem-test-'));
     try {
       const store = new MemoryStoreManager(tempDir);
@@ -53,14 +53,14 @@ describe('MemoryStoreManager Tests', () => {
         candidate_id: `cand_${randomUUID()}`,
         created_from_event_ids: [`evt_${randomUUID()}`],
         candidate_type: 'chest_location',
-        summary: 'Ana depo sandığı',
+        summary: 'Main storage chest',
         features: {} as any,
         policy_action: 'direct_approve',
         status: 'approved',
         position: { x: 12, y: 64, z: -5 },
         proposed_entity: {
           type: 'chest',
-          name: 'Ana depo sandığı',
+          name: 'Main storage chest',
           world_id: 'world_main',
           dimension: 'overworld',
           position: { x: 12, y: 64, z: -5 },
@@ -69,15 +69,15 @@ describe('MemoryStoreManager Tests', () => {
 
       const result = await store.commitApprovedCandidate(approvedCand);
       assert.ok(result.entity.entity_id.startsWith('ent_'));
-      assert.equal(result.entity.name, 'Ana depo sandığı');
+      assert.equal(result.entity.name, 'Main storage chest');
       assert.equal(result.entity.type, 'chest');
 
-      // Dogrulanmis snapshot dosyasindan oku.
+      // Read from the verified snapshot file.
       const snapshot = await store.loadSnapshot();
       assert.equal(snapshot.entities.length, 1);
       assert.equal(snapshot.entities[0]?.entity_id, result.entity.entity_id);
 
-      // candidates.jsonl icine eklenmis mi kontrol et.
+      // Check that it was appended to candidates.jsonl.
       const candidates = await store.readAllCandidates();
       assert.equal(candidates.length, 1);
       assert.equal(candidates[0]?.candidate_id, approvedCand.candidate_id);

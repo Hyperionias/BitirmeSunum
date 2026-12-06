@@ -1,19 +1,19 @@
 /**
- * Hafiza adayi dogrulama (validation) mantigi.
+ * Memory candidate validation logic.
  *
- * Bu modul, bir hafiza adayinin kalici hafizaya yazilmadan once gecerli
- * olup olmadigini kontrol eden CandidateValidator sinifini icerir. M0 kipi,
- * kimlik bicimi, dayanak olaylar ve oyuncu onayi burada denetlenir.
+ * This module contains the CandidateValidator class, which checks whether a memory
+ * candidate is valid before it is written to persistent memory. M0 mode,
+ * ID format, evidence events and player approval are checked here.
  *
- * Girdi: AppConfig, MemoryMode ve MemoryCandidate degerleri.
- * Cikti: CandidateValidationResult (gecerli / gecersiz + neden).
- * Projedeki rolu: onaysiz ya da eksik dayanakli adaylarin hafizaya sizmasini onler.
+ * Input: AppConfig, MemoryMode and MemoryCandidate values.
+ * Output: CandidateValidationResult (valid / invalid + reason).
+ * Role in the project: prevents unapproved or under-evidenced candidates from leaking into memory.
  */
 import type { AppConfig, MemoryMode } from '../config/schema.js';
 import type { MemoryCandidate } from '../domain/types.js';
 
 /**
- * Bir aday dogrulamasinin sonucunu tasir: gecerli mi ve degilse neden.
+ * Carries the result of a candidate validation: whether valid and, if not, why.
  */
 export interface CandidateValidationResult {
   readonly valid: boolean;
@@ -21,45 +21,45 @@ export interface CandidateValidationResult {
 }
 
 /**
- * Hafiza adaylarini yapilandirmaya gore dogrulayan sinif.
+ * Class that validates memory candidates according to the configuration.
  */
 export class CandidateValidator {
   constructor(private readonly config: AppConfig) {}
 
-  // Tek bir adayi dogrular; ilk gecersiz kosulda nedeniyle birlikte reddeder.
+  // Validates a single candidate; rejects with a reason at the first invalid condition.
   validateCandidate(candidate: MemoryCandidate, memoryMode: MemoryMode): CandidateValidationResult {
-    // M0 kipinde kalici hafiza yazimi tamamen kapalidir.
+    // Persistent memory writes are fully disabled in M0 mode.
     if (memoryMode === 'M0') {
-      return { valid: false, reason: 'M0 kipinde kalıcı hafıza yazımı devre dışıdır.' };
+      return { valid: false, reason: 'Persistent memory writes are disabled in M0 mode.' };
     }
 
-    // Aday kimligi cand_ onekiyle baslamali ve bos olmamali.
+    // Candidate ID must start with cand_ and be non-empty.
     if (!candidate.candidate_id || !candidate.candidate_id.startsWith('cand_')) {
-      return { valid: false, reason: 'Geçersiz veya eksik candidate_id (cand_ öneki zorunlu).' };
+      return { valid: false, reason: 'Invalid or missing candidate_id (cand_ prefix required).' };
     }
 
-    // Adayin en az bir dayanak olay kimligi (evidence_id) olmali.
+    // The candidate must have at least one evidence event ID (evidence_id).
     if (!Array.isArray(candidate.created_from_event_ids) || candidate.created_from_event_ids.length === 0) {
-      return { valid: false, reason: 'Adayın en az bir dayanak olay kimliği (evidence_id) bulunmalıdır.' };
+      return { valid: false, reason: 'The candidate must have at least one evidence event ID (evidence_id).' };
     }
 
     for (const evtId of candidate.created_from_event_ids) {
-      // Her dayanak kimligi evt_ onekiyle baslamali.
+      // Each evidence ID must start with evt_.
       if (!evtId.startsWith('evt_')) {
-        return { valid: false, reason: `Geçersiz dayanak kimliği biçimi: ${evtId}` };
+        return { valid: false, reason: `Invalid evidence ID format: ${evtId}` };
       }
     }
 
-    // Onaysiz bir aday kalici konum tasiyamaz.
+    // An unapproved candidate cannot carry a persistent position.
     if (candidate.proposed_entity?.position && candidate.status !== 'approved') {
-      return { valid: false, reason: 'Oyuncu onayı olmadan kalıcı konum yazılamaz.' };
+      return { valid: false, reason: 'A persistent position cannot be written without player approval.' };
     }
 
-    // Tum kurallar gecti; aday gecerli kabul edilir.
+    // All rules passed; the candidate is accepted as valid.
     return { valid: true };
   }
 
-  // Verilen aday listesinden yalnizca gecerli olanlari dondurur.
+  // Returns only the valid candidates from the given list.
   validateCandidates(
     candidates: readonly MemoryCandidate[],
     memoryMode: MemoryMode,

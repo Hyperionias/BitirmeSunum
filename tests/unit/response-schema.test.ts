@@ -1,31 +1,31 @@
 /**
  * response-schema.test.ts
  *
- * Bu dosya ajan yaniti icin JSON sema (schema) dogrulamasini test eder.
- * Kapsanan modul: src/llm/response-schema.js (agentResponseSchema).
- * Izin disi eylemlerin, fazladan alanlarin ve eksik onay bilgilerinin reddedildigini dogrular.
+ * This file tests JSON schema validation of the agent response.
+ * Covered module: src/llm/response-schema.js (agentResponseSchema).
+ * Verifies that disallowed actions, extra fields and missing confirmation info are rejected.
  */
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { agentResponseSchema } from '../../src/llm/response-schema.js';
 
-// Sema dogrulamasi icin ortak, gecerli bir ajan yaniti ornegi.
+// A shared, valid agent response sample for schema validation.
 const response = {
-  reply: 'Bu konumu bilmiyorum.', evidence_ids: [], action: 'none', action_args: {},
-  memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Dayanak yok.' },
+  reply: "I don't know this location.", evidence_ids: [], action: 'none', action_args: {},
+  memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'No evidence.' },
 };
 
-// Izin disi eylem ve ek alanlar sema tarafindan reddedilir.
-test('İzin dışı eylemler ve ek alanlar reddedilir', () => {
+// Disallowed actions and extra fields are rejected by the schema.
+test('Disallowed actions and extra fields are rejected', () => {
   assert.equal(agentResponseSchema.safeParse(response).success, true);
   assert.equal(agentResponseSchema.safeParse({ ...response, action: 'run_shell' }).success, false);
   assert.equal(agentResponseSchema.safeParse({ ...response, code: 'process.exit()' }).success, false);
   assert.equal(agentResponseSchema.safeParse({ ...response, action: 'go_to', action_args: { x: 1, y: 2, z: 3 } }).success, false);
 });
 
-// Onay sorusunda aday kimligi ve onay bayragi zorunludur; eksikse reddedilir.
-test('Onay sorusunun aday kimliği ve onay bayrağı zorunludur', () => {
+// A confirmation question requires a candidate id and the confirmation flag; rejected if missing.
+test('A confirmation question requires a candidate id and confirmation flag', () => {
   assert.equal(agentResponseSchema.safeParse({ ...response, memory_decision: {
-    candidate_id: 'cand_fixture', decision: 'ask_confirmation', requires_confirmation: false, reason: 'Önemli yer.',
+    candidate_id: 'cand_fixture', decision: 'ask_confirmation', requires_confirmation: false, reason: 'Important place.',
   } }).success, false);
 });

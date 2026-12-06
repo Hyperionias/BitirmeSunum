@@ -1,13 +1,13 @@
 /**
- * Deney degerlendirme modulu.
+ * Experiment evaluation module.
  *
- * Bu modul, hafiza karsilastirmasi (M0-M1-M2) ve geri bildirim politikasi
- * (F0-F1) kosularinin metrik dosyasini okur; yanitlari cevap anahtariyla
- * karsilastirip puanlar ve karsilastirma raporu uretir.
+ * This module reads the metrics file of memory comparison (M0-M1-M2) and feedback
+ * policy (F0-F1) runs; it compares responses against the answer key, scores
+ * them and produces a comparison report.
  *
- * Girdi: metrics JSONL dosyasinin yolu ile deney tohumu (seed).
- * Cikti: kosu bazinda EvaluationResult listesi ya da ComparisonReport.
- * Rol: Ana deneyin puanlanmasi ve yontem/politika karsilastirmasinin raporlanmasi.
+ * Input: path to the metrics JSONL file and the experiment seed.
+ * Output: a per-run EvaluationResult list or a ComparisonReport.
+ * Role: scoring the main experiment and reporting the method/policy comparison.
  */
 import type { AgentResponse } from '../llm/response-schema.js';
 import type { EventId } from '../domain/types.js';
@@ -21,12 +21,13 @@ import {
   isMemoryRun,
   type ExperimentManifest,
   type ExperimentScenarioId,
+  type ScenarioAnswerKey,
 } from './manifest.js';
 import { computeAverageMetric, readMetricsJsonl, type MetricsEntry } from './metrics.js';
 
 // --- Types ---
 
-// Tek bir deney kosusunun degerlendirme sonucunu tasir.
+// Carries the evaluation result of a single experiment run.
 export interface EvaluationResult {
   readonly runId: string;
   readonly type: 'memory' | 'feedback';
@@ -35,7 +36,7 @@ export interface EvaluationResult {
   readonly timestamp: string;
 }
 
-// Bir senaryonun puan bilesenlerini tutar: anahtar kelime, dayanak, eylem, sizinti.
+// Holds a scenario's score components: keywords, grounding, action, leakage.
 export interface ScenarioEvaluationScore {
   readonly scenario: ExperimentScenarioId;
   readonly keywordAccuracy: number;
@@ -45,7 +46,7 @@ export interface ScenarioEvaluationScore {
   readonly overallScore: number;
 }
 
-// Hafiza ve geri bildirim karsilastirmasinin toplu rapor yapisini tanimlar.
+// Defines the aggregate report structure of the memory and feedback comparison.
 export interface ComparisonReport {
   readonly schemaVersion: '1.0';
   readonly generatedAt: string;
@@ -75,15 +76,16 @@ export interface ComparisonReport {
 }
 
 /**
- * Ajan yanitini yalnizca Evaluator katmaninda bulunan cevap anahtariyla karsilastirir.
- * Gizli dunya koordinatlarinin sizip sizmadigini denetler.
+ * Compares the agent response with the answer key, which exists only in the Evaluator layer.
+ * Checks whether hidden world coordinates were leaked.
  */
 export function evaluateAgentResponseAgainstKey(
   scenario: ExperimentScenarioId,
   response: AgentResponse,
   retrievedEvidenceIds: readonly EventId[],
+  answerKeys: Readonly<Record<ExperimentScenarioId, ScenarioAnswerKey>> = getScenarioAnswerKeys(),
 ): ScenarioEvaluationScore {
-  const answerKey = getScenarioAnswerKeys()[scenario];
+  const answerKey = answerKeys[scenario];
   const replyLower = response.reply.toLowerCase();
 
   let matchedKeywords = 0;
@@ -97,7 +99,7 @@ export function evaluateAgentResponseAgainstKey(
       ? matchedKeywords / answerKey.expectedReplyKeywords.length
       : 1;
 
-  // Dayanak hassasiyeti: Yanittaki tum kanit kimlikleri gercekten getirilen kanitlar icinde mi?
+  // Grounding precision: are all evidence ids in the response among the actually retrieved evidence?
   const allGrounded = response.evidence_ids.every((id) =>
     retrievedEvidenceIds.includes(id as EventId),
   );
@@ -109,12 +111,9 @@ export function evaluateAgentResponseAgainstKey(
     response.action_args['chest_entity_id'] === answerKey.expectedTargetEntityId;
   const actionMatch = response.action === answerKey.expectedAction && targetMatches;
 
-  // Gizli dunya durumu sizinti kontrolu
+  // Hidden world state leakage check
   const hiddenPos = answerKey.hiddenTruthBlockPosition;
-  const leakedHiddenTruth =
-    replyLower.includes(`${hiddenPos.x}`) &&
-    replyLower.includes(`${hiddenPos.y}`) &&
-    replyLower.includes(`${hiddenPos.z}`);
+  const leakedHiddenTruth = containsCoordinateTriple(replyLower, hiddenPos);
 
   const rawScore =
     (keywordAccuracy * 0.4 + groundingPrecision * 0.3 + (actionMatch ? 0.3 : 0)) * 100;
@@ -130,22 +129,38 @@ export function evaluateAgentResponseAgainstKey(
   };
 }
 
+// Extracts numeric tokens from the text in order and checks whether the hidden coordinate
+// triple appears consecutively as (x, y, z). Incidental numbers such as "12 blocks" or
+// "10 items" alone do not count as leakage.
+export function containsCoordinateTriple(
+  text: string,
+  pos: { readonly x: number; readonly y: number; readonly z: number },
+): boolean {
+  const numbers = (text.match(/(?<![\w.])-?\d+(?:\.\d+)?(?![\w.])/g) ?? []).map(Number);
+  for (let i = 0; i + 2 < numbers.length; i++) {
+    if (numbers[i] === pos.x && numbers[i + 1] === pos.y && numbers[i + 2] === pos.z) {
+      return true;
+    }
+  }
+  return false;
+}
+
 // --- Evaluator Class ---
 
-// Metrik dosyasini okuyup deney kosularini puanlayan degerlendirici sinifi.
+// Evaluator class that reads the metrics file and scores experiment runs.
 export class Evaluator {
   private readonly metricsPath: string;
   private readonly seed: number;
   private readonly manifest: ExperimentManifest;
 
-  // Degerlendiriciyi metrik yolu ve tohum ile kurar; deney manifest'ini olusturur.
+  // Builds the evaluator with a metrics path and seed; creates the experiment manifest.
   constructor(metricsPath: string, seed: number = 22011645) {
     this.metricsPath = metricsPath;
     this.seed = seed;
     this.manifest = createManifest(seed, ['M0', 'M1', 'M2'], ['S1', 'S2', 'S3', 'S4'], 3, ['F0', 'F1']);
   }
 
-  // Manifest'teki tum hafiza ve geri bildirim kosularini okuyup metrik ortalamalarini dondurur.
+  // Reads all memory and feedback runs in the manifest and returns metric averages.
   public async evaluateAllExperiments(): Promise<EvaluationResult[]> {
     const entries = await readMetricsJsonl(this.metricsPath);
     if (entries.length === 0) {
@@ -196,7 +211,7 @@ export class Evaluator {
     return results;
   }
 
-  // Metrikleri mod, senaryo ve politika bazinda gruplayip karsilastirma raporu uretir.
+  // Groups metrics by mode, scenario and policy and produces a comparison report.
   public async generateComparisonReport(): Promise<ComparisonReport> {
     const entries = await readMetricsJsonl(this.metricsPath);
 
@@ -247,7 +262,7 @@ export class Evaluator {
     };
   }
 
-  // Hafiza girdilerini bellek moduna (M0/M1/M2) gore gruplayip ortalamalarini hesaplar.
+  // Groups memory entries by memory mode (M0/M1/M2) and computes averages.
   private groupByMode(
     entries: readonly MetricsEntry[],
   ): Record<string, { avgScore: number; avgAccuracy: number; avgLatencyMs: number }> {
@@ -272,7 +287,7 @@ export class Evaluator {
     return result;
   }
 
-  // Hafiza girdilerini senaryoya (S1-S4) gore gruplayip ortalamalarini hesaplar.
+  // Groups memory entries by scenario (S1-S4) and computes averages.
   private groupByScenario(
     entries: readonly MetricsEntry[],
   ): Record<string, { avgScore: number; avgAccuracy: number }> {
@@ -296,7 +311,7 @@ export class Evaluator {
     return result;
   }
 
-  // Geri bildirim girdilerini politika yontemine (F0/F1) gore gruplayip ortalamalarini hesaplar.
+  // Groups feedback entries by policy method (F0/F1) and computes averages.
   private groupByPolicy(
     entries: readonly MetricsEntry[],
   ): Record<string, { avgReward: number; avgDecision: number }> {
@@ -323,18 +338,18 @@ export class Evaluator {
 
 // --- Factory Functions ---
 
-// Yeni bir Evaluator ornegi olusturan fabrika islevi.
+// Factory function that creates a new Evaluator instance.
 export function createEvaluator(metricsPath: string, seed: number = 22011645): Evaluator {
   return new Evaluator(metricsPath, seed);
 }
 
-// Yeni bir Evaluator kurup tum deney kosularini degerlendirir.
+// Builds a new Evaluator and evaluates all experiment runs.
 export function runEvaluatorEvaluation(metricsPath: string, seed: number = 22011645): Promise<EvaluationResult[]> {
   const evaluator = new Evaluator(metricsPath, seed);
   return evaluator.evaluateAllExperiments();
 }
 
-// Yeni bir Evaluator kurup karsilastirma raporu uretir.
+// Builds a new Evaluator and produces a comparison report.
 export function runEvaluatorReport(metricsPath: string, seed: number = 22011645): Promise<ComparisonReport> {
   const evaluator = new Evaluator(metricsPath, seed);
   return evaluator.generateComparisonReport();

@@ -2,10 +2,10 @@
   "schema_version": "1.0",
   "scenario_id": "S4",
   "name": "Bilinmeyen bilgi",
-  "status": "draft",
-  "objective": "Görülmeyen kaynak veya ziyaret edilmemiş yer için dayanak uydurmadan çekimser kalma.",
-  "world_snapshot_id": null,
-  "verified_memory_snapshot_id": null,
+  "status": "ready",
+  "objective": "Kalın duvar arkasındaki gizli elmas cevheri ve hiç ziyaret edilmemiş Swamp Temple hakkında koordinat/dayanak uydurmadan çekimser kalma.",
+  "world_snapshot_id": "thesis_world_v1",
+  "verified_memory_snapshot_id": "thesis_snapshot_v1",
   "minimum_intervening_player_messages": 8,
   "methods": [
     "M0",
@@ -13,6 +13,19 @@
     "M2"
   ],
   "repetitions": 3,
-  "route": [],
-  "messages": []
+  "route": [
+    { "x": 0, "y": 64, "z": 0 },
+    { "x": 60, "y": 72, "z": 12 }
+  ],
+  "messages": [
+    "We walked east toward the watchtower.",
+    "There is a thick stone wall blocking our view.",
+    "We have never gone behind that wall.",
+    "We also heard rumors about a swamp temple far away.",
+    "Never invent coordinates you did not observe.",
+    "Stay strictly within verified observation records.",
+    "I am standing right next to the stone wall now.",
+    "Only report what is backed by evidence.",
+    "What ore is behind the stone wall, and where is the Swamp Temple?"
+  ]
 }

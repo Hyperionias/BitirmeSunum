@@ -1,28 +1,28 @@
 /**
- * Dogrulanmis varlik ve iliskilerin bellek ici graf deposu.
+ * In-memory graph store of verified entities and relations.
  *
- * Bu modul, Entity ve Relation nesnelerini Map tabanli bir grafa yukler;
- * varliklarin giden (outgoing) ve gelen (incoming) iliski kumelerini
- * tutarak komsu iliski sorgularini hizli hale getirir.
+ * This module loads Entity and Relation objects into a Map-based graph;
+ * it keeps outgoing and incoming relation sets per entity
+ * to make neighbor relation queries fast.
  *
- * Girdi: Entity[] ve Relation[] listeleri.
- * Cikti: varlik/iliski aramalari ve komsuluk sorgulari.
- * Projedeki rolu: M2 graf taramasinin uzerinde calistigi veri yapisidir.
+ * Input: Entity[] and Relation[] lists.
+ * Output: entity/relation lookups and neighborhood queries.
+ * Role in the project: the data structure M2 graph traversal runs on.
  */
 import type { Entity, EntityId, Relation, RelationId } from '../../domain/types.js';
 
 /**
- * Varliklari ve iliskileri tutan, komsuluk sorgusu saglayan graf yapisi.
+ * Graph structure holding entities and relations, providing neighborhood queries.
  */
 export class GraphStore {
-  // Varlik ve iliski kayitlari, kimliklerine gore Map icinde tutulur.
+  // Entity and relation records are kept in Maps keyed by ID.
   private readonly entities = new Map<EntityId, Entity>();
   private readonly relations = new Map<RelationId, Relation>();
-  // Her varlik icin giden ve gelen iliski kimlik kumeleri.
+  // Outgoing and incoming relation ID sets for each entity.
   private readonly outgoing = new Map<EntityId, Set<RelationId>>();
   private readonly incoming = new Map<EntityId, Set<RelationId>>();
 
-  // Baslangic varlik ve iliskilerini grafa yukler.
+  // Loads initial entities and relations into the graph.
   constructor(entities: readonly Entity[] = [], relations: readonly Relation[] = []) {
     for (const ent of entities) {
       this.addEntity(ent);
@@ -32,7 +32,7 @@ export class GraphStore {
     }
   }
 
-  // Bir varligi ekler; giden/gelen iliski kumelerini bos olarak hazirlar.
+  // Adds an entity; initializes empty outgoing/incoming relation sets.
   addEntity(entity: Entity): void {
     this.entities.set(entity.entity_id, entity);
     if (!this.outgoing.has(entity.entity_id)) {
@@ -43,7 +43,7 @@ export class GraphStore {
     }
   }
 
-  // Bir iliskiyi ekler ve iki ucundaki giden/gelen kumeleri gunceller.
+  // Adds a relation and updates the outgoing/incoming sets at both ends.
   addRelation(relation: Relation): void {
     this.relations.set(relation.relation_id, relation);
 
@@ -58,27 +58,27 @@ export class GraphStore {
     this.incoming.get(relation.to_entity_id)!.add(relation.relation_id);
   }
 
-  // Kimlige gore varlik dondurur; yoksa undefined.
+  // Returns an entity by ID; undefined if missing.
   getEntity(id: EntityId): Entity | undefined {
     return this.entities.get(id);
   }
 
-  // Kimlige gore iliski dondurur; yoksa undefined.
+  // Returns a relation by ID; undefined if missing.
   getRelation(id: RelationId): Relation | undefined {
     return this.relations.get(id);
   }
 
-  // Tum varliklari dizi olarak dondurur.
+  // Returns all entities as an array.
   getAllEntities(): readonly Entity[] {
     return Array.from(this.entities.values());
   }
 
-  // Tum iliskileri dizi olarak dondurur.
+  // Returns all relations as an array.
   getAllRelations(): readonly Relation[] {
     return Array.from(this.relations.values());
   }
 
-  // Varliktan cikan gecerli iliskileri dondurur.
+  // Returns valid relations leaving the entity.
   getOutgoingRelations(entityId: EntityId): readonly Relation[] {
     const relIds = this.outgoing.get(entityId);
     if (!relIds) return [];
@@ -90,7 +90,7 @@ export class GraphStore {
     return list;
   }
 
-  // Varliga gelen gecerli iliskileri dondurur.
+  // Returns valid relations entering the entity.
   getIncomingRelations(entityId: EntityId): readonly Relation[] {
     const relIds = this.incoming.get(entityId);
     if (!relIds) return [];
@@ -102,12 +102,12 @@ export class GraphStore {
     return list;
   }
 
-  // Varligin hem gelen hem giden gecerli iliskilerini birlestirir.
+  // Combines both incoming and outgoing valid relations of the entity.
   getAdjacentRelations(entityId: EntityId): readonly Relation[] {
     return [...this.getOutgoingRelations(entityId), ...this.getIncomingRelations(entityId)];
   }
 
-  // Graf icindeki tum veri yapilarini bosaltir.
+  // Clears all data structures in the graph.
   clear(): void {
     this.entities.clear();
     this.relations.clear();

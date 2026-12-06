@@ -1,18 +1,39 @@
 /**
- * executor.ts - Yoldas beceri yurutucusu (CompanionSkillExecutor).
+ * executor.ts - Companion skill executor (CompanionSkillExecutor).
  *
- * Bu modul izinli bes becerinin (stop, follow_player, go_to, collect_oak,
- * deposit) tek merkezden calistirilmasini, gorev yasam dongusunu, eszamanli
- * calisan gorevlerin guvenli sekilde iptal edilmesini ve sure asimlarini yonetir.
- * Modelden gelen yanit sema disi ise reddeder.
+ * This module manages running the five allowed skills (stop, follow_player, go_to, collect_oak,
+ * deposit) from a single place, the task lifecycle, safe cancellation of concurrently
+ * running tasks and timeouts.
+ * It rejects model responses that do not match the schema.
  *
- * Girdi: AgentResponse, SkillContext.
- * Cikti: SkillResult (verified_success, failed, cancelled veya timed_out).
- * Rol: Ajan (LLM) kararlari ile Minecraft dunya eylemleri arasindaki koprudur.
+ * Input: AgentResponse, SkillContext.
+ * Output: SkillResult (verified_success, failed, cancelled or timed_out).
+ * Role: the bridge between agent (LLM) decisions and Minecraft world actions.
  */
 
 import { agentResponseSchema, type AgentResponse } from '../llm/response-schema.js';
 import { CollectOakSkill } from './collect-oak.js';
+import { CraftSkill } from './craft.js';
+import { SmeltSkill } from './smelt.js';
+import { MineBlockSkill } from './mine-block.js';
+import { EatSkill } from './eat.js';
+import { PlaceBlockSkill } from './place-block.js';
+import { UnequipSkill } from './unequip.js';
+import { ForgetMemorySkill } from './forget-memory.js';
+import { ApproachSkill } from './approach.js';
+import { LookAtSkill } from './look-at.js';
+import { FindSkill } from './find.js';
+import { ChestTransferSkill } from './chest-transfer.js';
+import { AttackSkill } from './attack.js';
+import { SleepSkill } from './sleep.js';
+import { EquipSkill } from './equip.js';
+import { GiveItemSkill } from './give-item.js';
+import { UseBlockSkill } from './use-block.js';
+import { FarmSkill } from './farm.js';
+import { FishSkill } from './fish.js';
+import { BuildSkill } from './build.js';
+import { PickupItemsSkill } from './pickup-items.js';
+import { SetBehaviorSkill } from './set-behavior.js';
 import type {
   SkillContext,
   SkillExecutor,
@@ -25,87 +46,108 @@ import { FollowPlayerSkill } from './follow-player.js';
 import { GoToSkill } from './go-to.js';
 import { StopSkill } from './stop.js';
 
-// Izinli becerileri kaydeden ve calisma zamaninda yoneten ana yurutucu.
+// Main executor that registers allowed skills and manages them at runtime.
 export class CompanionSkillExecutor implements SkillExecutor {
-  // Kayitli tum izinli becerilerin haritasi.
+  // Map of all registered allowed skills.
   private readonly skills: ReadonlyMap<SkillName, SkillExecutor>;
-  // Ozel durdurma becerisi referansi.
+  // Reference to the special stop skill.
   private readonly stopSkill: StopSkill;
-  // Halen yurutulmekte olan aktif beceri.
+  // The currently running active skill.
   private activeSkill: SkillExecutor | undefined;
-  // Aktif gorevin iptal kontrolcusu.
+  // Abort controller of the active task.
   private activeTaskController: AbortController | undefined;
 
   constructor(world: SkillWorldAdapter, customSkills?: Partial<Record<SkillName, SkillExecutor>>) {
-    // Acil durdurma tetiklendiginde aktif gorevi iptal edecek StopSkill ornegi.
+    // StopSkill instance that cancels the active task when an emergency stop is triggered.
     this.stopSkill = new StopSkill(world, () => {
-      this.cancelActiveTaskController('Durdurma komutu (stop) ile iptal edildi.');
+      this.cancelActiveTaskController('Cancelled by stop command.');
     });
 
-    // Izinli bes temel beceriyi kayit haritasina ekle.
+    // Add the allowed core skills to the registry map.
     const registry = new Map<SkillName, SkillExecutor>([
       ['stop', customSkills?.stop ?? this.stopSkill],
       ['follow_player', customSkills?.follow_player ?? new FollowPlayerSkill(world)],
       ['go_to', customSkills?.go_to ?? new GoToSkill(world)],
       ['collect_oak', customSkills?.collect_oak ?? new CollectOakSkill(world)],
+      ['craft', customSkills?.craft ?? new CraftSkill(world)],
+      ['smelt', customSkills?.smelt ?? new SmeltSkill(world)],
+      ['mine_block', customSkills?.mine_block ?? new MineBlockSkill(world)],
+      ['eat', customSkills?.eat ?? new EatSkill(world)],
+      ['place_block', customSkills?.place_block ?? new PlaceBlockSkill(world)],
+      ['unequip', customSkills?.unequip ?? new UnequipSkill(world)],
+      ['forget_memory', customSkills?.forget_memory ?? new ForgetMemorySkill()],
+      ['approach', customSkills?.approach ?? new ApproachSkill(world)],
+      ['look_at', customSkills?.look_at ?? new LookAtSkill(world)],
+      ['find', customSkills?.find ?? new FindSkill(world)],
+      ['chest_transfer', customSkills?.chest_transfer ?? new ChestTransferSkill(world)],
+      ['attack', customSkills?.attack ?? new AttackSkill(world)],
+      ['sleep', customSkills?.sleep ?? new SleepSkill(world)],
+      ['equip', customSkills?.equip ?? new EquipSkill(world)],
+      ['give_item', customSkills?.give_item ?? new GiveItemSkill(world)],
+      ['use_block', customSkills?.use_block ?? new UseBlockSkill(world)],
+      ['farm', customSkills?.farm ?? new FarmSkill(world)],
+      ['fish', customSkills?.fish ?? new FishSkill(world)],
+      ['build', customSkills?.build ?? new BuildSkill(world)],
+      ['pickup_items', customSkills?.pickup_items ?? new PickupItemsSkill(world)],
+      ['set_behavior', customSkills?.set_behavior ?? new SetBehaviorSkill(world)],
       ['deposit', customSkills?.deposit ?? new DepositSkill(world)],
     ]);
 
     this.skills = registry;
   }
 
-  // Model yanitini dogrular ve ilgili beceriyi guvenli sekilde calistirir.
+  // Validates the model response and safely runs the corresponding skill.
   async execute(response: AgentResponse, context: SkillContext): Promise<SkillResult> {
-    // Model ciktisinin Zod semasina uygunlugunu denetle.
+    // Check that the model output conforms to the Zod schema.
     const parsed = agentResponseSchema.safeParse(response);
     if (!parsed.success) {
       return {
         status: 'failed',
-        message: 'Şema dışı model çıktısı reddedildi.',
+        message: 'Rejected model output that does not match the schema.',
       };
     }
 
     const validResponse = parsed.data;
-    // Hicbir eylem istenmediyse dogrudan basarili don.
+    // If no action was requested, return success directly.
     if (validResponse.action === 'none') {
       return {
         status: 'verified_success',
-        message: 'Yürütülecek beceri yok (none).',
+        message: 'No skill to execute (none).',
       };
     }
 
-    // stop eylemi en yuksek oncelige sahiptir; onceki gorevi temizleyip durdur.
+    // The stop action has the highest priority; clear the previous task and stop.
     if (validResponse.action === 'stop') {
       const stopHandler = this.skills.get('stop') ?? this.stopSkill;
       await this.stop();
       return stopHandler.execute(validResponse, context);
     }
 
-    // Istenen eylemin kayitli izinli beceriler arasinda olup olmadigini kontrol et.
+    // Check whether the requested action is among the registered allowed skills.
     const skill = this.skills.get(validResponse.action);
     if (!skill) {
       return {
         status: 'failed',
-        message: `İzinli olmayan beceri reddedildi: ${String(validResponse.action)}`,
+        message: `Rejected disallowed skill: ${String(validResponse.action)}`,
       };
     }
 
-    // Onceki bir beceri halen calisiyorsa guvenli sekilde iptal et ve temizle.
+    // If a previous skill is still running, safely cancel and clean it up.
     if (this.activeSkill !== undefined || this.activeTaskController !== undefined) {
-      this.cancelActiveTaskController('Yeni beceri çağrısı nedeniyle önceki görev iptal edildi.');
+      this.cancelActiveTaskController('Previous task cancelled due to a new skill call.');
       try {
         await this.activeSkill?.stop();
       } catch {
-        // Onceki gorevin temizlik hatasi yutulur.
+        // Cleanup errors of the previous task are swallowed.
       }
     }
 
-    // Yeni gorev icin ozel bir AbortController olustur.
+    // Create a dedicated AbortController for the new task.
     const taskController = new AbortController();
     this.activeTaskController = taskController;
     this.activeSkill = skill;
 
-    // Dis baglam iptal edildiginde gorev kontrolcusunu de iptal et.
+    // When the outer context is cancelled, also abort the task controller.
     const onContextAbort = () => {
       taskController.abort(context.signal.reason ?? 'Cancelled');
     };
@@ -116,7 +158,7 @@ export class CompanionSkillExecutor implements SkillExecutor {
       context.signal.addEventListener('abort', onContextAbort, { once: true });
     }
 
-    // Birlesik gorev baglamini hazirla.
+    // Prepare the combined task context.
     const combinedContext: SkillContext = {
       signal: taskController.signal,
       timeout_ms: context.timeout_ms,
@@ -125,7 +167,7 @@ export class CompanionSkillExecutor implements SkillExecutor {
       max_replans: context.max_replans,
     };
 
-    // Beceriyi calistir ve bitiste aktif referanslari temizle.
+    // Run the skill and clear active references when done.
     try {
       return await skill.execute(validResponse, combinedContext);
     } finally {
@@ -139,22 +181,22 @@ export class CompanionSkillExecutor implements SkillExecutor {
     }
   }
 
-  // Tum aktif becerileri ve durdurma becerisini temizler.
+  // Cleans up all active skills and the stop skill.
   async stop(): Promise<void> {
-    this.cancelActiveTaskController('Durdurma çağrısı ile görev iptal edildi.');
+    this.cancelActiveTaskController('Task cancelled by stop call.');
     const running = this.activeSkill;
     this.activeSkill = undefined;
     if (running !== undefined && running !== this.stopSkill) {
       try {
         await running.stop();
       } catch {
-        // Temizlik hatasi yutulur.
+        // Cleanup errors are swallowed.
       }
     }
     await this.stopSkill.stop();
   }
 
-  // Aktif gorev kontrolcusune iptal sinyali gonderir.
+  // Sends an abort signal to the active task controller.
   private cancelActiveTaskController(reason: string): void {
     if (this.activeTaskController !== undefined) {
       const controller = this.activeTaskController;

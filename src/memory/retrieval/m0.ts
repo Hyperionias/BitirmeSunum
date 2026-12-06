@@ -1,18 +1,18 @@
 /**
- * M0 hafiza getirme baglami (yalnizca guncel durum ve son mesajlar).
+ * M0 memory retrieval context (current state and recent messages only).
  *
- * Bu modul, kalici hafiza kullanmadan; botun anlik durumu ile son konusma
- * mesajlarini derleyerek dile modele verilecek M0Context uretir.
+ * Without using persistent memory, this module compiles the bot's current state and
+ * recent conversation messages into an M0Context for the language model.
  *
- * Girdi: bot durumu (world, dimension, konum) ve son mesajlar.
- * Cikti: M0Context (botState, recentMessages, formattedRecentPrompt).
- * Projedeki rolu: deneyde kalici hafizasiz temel (baseline) yontemdir.
+ * Input: bot state (world, dimension, position) and recent messages.
+ * Output: M0Context (botState, recentMessages, formattedRecentPrompt).
+ * Role in the project: the memoryless baseline method of the experiment.
  */
 import type { RecentMessages } from '../../conversation/recent-messages.js';
 import type { Position } from '../../domain/types.js';
 
 /**
- * M0 yontemi icin derlenen baglam: bot durumu ve birlestirilmis son mesajlar.
+ * Context compiled for the M0 method: bot state and joined recent messages.
  */
 export interface M0Context {
   readonly botState: {
@@ -25,7 +25,7 @@ export interface M0Context {
 }
 
 /**
- * Bot durumu ile son mesajlari alip M0 icin metin baglami olusturur.
+ * Builds the M0 text context from the bot state and recent messages.
  */
 export function buildM0RetrievalContext(
   botState: { world_id: string; dimension: string; position: Position },
@@ -34,11 +34,11 @@ export function buildM0RetrievalContext(
   let messages: readonly string[];
   let formatted: string;
 
-  // Girdi duz bir dizi ise her mesaji [MESAJ] onekiyle tek metne birlestirir.
+  // If the input is a plain array, join each message into one text with a [MESSAGE] prefix.
   if (Array.isArray(recentMessages)) {
     messages = recentMessages;
-    formatted = messages.map(m => `[MESAJ]: ${m}`).join('\n');
-  // Girdi RecentMessages nesnesi ise kendi formatlama yontemlerini kullanir.
+    formatted = messages.map(m => `[MESSAGE]: ${m}`).join('\n');
+  // If the input is a RecentMessages object, use its own formatting methods.
   } else {
     messages = (recentMessages as RecentMessages).getRecentMessages();
     formatted = (recentMessages as RecentMessages).formatForPrompt();

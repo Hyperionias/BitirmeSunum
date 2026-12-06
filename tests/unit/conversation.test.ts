@@ -1,10 +1,10 @@
 /**
- * conversation.test.ts - Konusma katmani birim testleri.
+ * conversation.test.ts - Conversation layer unit tests.
  *
- * Bu dosya asagidaki modulleri test eder:
- *   - RecentMessages: Son 6 konusma mesajini tutma, kaydirma ve M0 istemine bicimlendirme.
- *   - extractMemoryCandidate: Konusma metinlerinden dogrudan onay ve aday tespiti.
- *   - ConfirmationManager: Oyuncu onay/ret akisi, yetki denetimi ve guvenlik kurallari.
+ * This file tests the following modules:
+ *   - RecentMessages: keeping, sliding and formatting the last 6 conversation messages for the M0 prompt.
+ *   - extractMemoryCandidate: direct approval and candidate detection from conversation text.
+ *   - ConfirmationManager: player approve/reject flow, authorization checks and safety rules.
  */
 
 import assert from 'node:assert/strict';
@@ -18,7 +18,7 @@ import {
   DIRECT_APPROVAL_PHRASES,
 } from '../../src/conversation/index.js';
 
-// Test yapilandirma nesnesi.
+// Test configuration object.
 const mockConfig: AppConfig = {
   schema_version: '1.0',
   minecraft: {
@@ -29,10 +29,11 @@ const mockConfig: AppConfig = {
     version: null,
     auth: 'offline',
   },
-  ollama: {
-    base_url: 'http://127.0.0.1:11434',
-    chat_model: 'qwen2.5:7b',
-    embedding_model: 'nomic-embed-text',
+  google_ai: {
+    api_key: 'test-key',
+    base_url: 'https://generativelanguage.googleapis.com/v1beta',
+    chat_model: 'gemini-2.5-flash',
+    embedding_model: 'gemini-embedding-2',
     request_timeout_ms: 30000,
   },
   observation: {
@@ -47,31 +48,31 @@ const mockConfig: AppConfig = {
   pretest_settings_frozen: false,
 };
 
-describe('RecentMessages (Konuşma Penceresi)', () => {
-  // Kuyruk boyutunu asan eski iletilerin otomatik cikarildigini test eder.
-  test('varsayılan olarak en fazla 6 mesaj saklar ve en eskiyi çıkarır', () => {
+describe('RecentMessages (Conversation Window)', () => {
+  // Tests that old messages beyond the queue size are dropped automatically.
+  test('keeps at most 6 messages by default and drops the oldest', () => {
     const rm = new RecentMessages(6);
     for (let i = 1; i <= 8; i++) {
-      rm.addMessage(`Mesaj ${i}`);
+      rm.addMessage(`Message ${i}`);
     }
 
     assert.equal(rm.count(), 6);
     const messages = rm.getRecentMessages();
     assert.deepEqual(messages, [
-      'Mesaj 3',
-      'Mesaj 4',
-      'Mesaj 5',
-      'Mesaj 6',
-      'Mesaj 7',
-      'Mesaj 8',
+      'Message 3',
+      'Message 4',
+      'Message 5',
+      'Message 6',
+      'Message 7',
+      'Message 8',
     ]);
   });
 
-  // Gonderici rolunun (player/bot) ve olay on ekinin (evt_*) dogru tutuldugunu test eder.
-  test('gönderici tipini (player/bot) ve olay kimliğini (evt_*) doğru saklar', () => {
+  // Tests that the sender role (player/bot) and the event prefix (evt_*) are kept correctly.
+  test('stores the sender type (player/bot) and event id (evt_*) correctly', () => {
     const rm = new RecentMessages(6);
-    const pEntry = rm.addMessage('Odun toplayalım.', 'player');
-    const bEntry = rm.addMessage('Hemen meşe aramaya başlıyorum.', 'bot');
+    const pEntry = rm.addMessage('Let us collect wood.', 'player');
+    const bEntry = rm.addMessage('Starting to look for oak right away.', 'bot');
 
     assert.equal(pEntry.sender, 'player');
     assert.equal(bEntry.sender, 'bot');
@@ -84,31 +85,31 @@ describe('RecentMessages (Konuşma Penceresi)', () => {
     assert.equal(ids[1], bEntry.event_id);
   });
 
-  // M0 istemi icin iletilerin etiketlenerek bicimlendirildigini test eder.
-  test('M0 istemi için konuşma metnini doğru biçimlendirir', () => {
+  // Tests that messages are labeled and formatted for the M0 prompt.
+  test('formats the conversation text correctly for the M0 prompt', () => {
     const rm = new RecentMessages(6);
-    rm.addMessage('Burası güvenli mi?', 'player');
-    rm.addMessage('Etrafta tehdit görünmüyor.', 'bot');
+    rm.addMessage('Is it safe here?', 'player');
+    rm.addMessage('No threats in sight.', 'bot');
 
     const formatted = rm.formatForPrompt();
-    assert.ok(formatted.includes('[PLAYER]: Burası güvenli mi?'));
-    assert.ok(formatted.includes('[BOT]: Etrafta tehdit görünmüyor.'));
+    assert.ok(formatted.includes('[PLAYER]: Is it safe here?'));
+    assert.ok(formatted.includes('[BOT]: No threats in sight.'));
   });
 
-  // Konusma gecmisi bosken isteme varsayilan aciklama metninin donduruldugunu teyit eder.
-  test('boş konuşma penceresinde uygun geri dönüş yapar', () => {
+  // Confirms that the default description text is returned when the history is empty.
+  test('returns a proper fallback for an empty conversation window', () => {
     const rm = new RecentMessages(6);
     assert.equal(rm.count(), 0);
     assert.equal(rm.getLastMessage(), undefined);
-    assert.match(rm.formatForPrompt(), /geçmişi bulunmuyor/i);
+    assert.match(rm.formatForPrompt(), /no recent conversation history/i);
   });
 });
 
-describe('extractMemoryCandidate (Hafıza Adayı Çıkarımı)', () => {
-  // Dogrudan onay ifadeleri iceren mesajlarin direct_approve olarak isaretlendigini test eder.
-  test('açık "bunu hatırla" gibi doğrudan onay ifadelerini direct_approve olarak işaretler', () => {
+describe('extractMemoryCandidate (Memory Candidate Extraction)', () => {
+  // Tests that messages with direct approval phrases are marked direct_approve.
+  test('marks explicit direct approval phrases like "remember this" as direct_approve', () => {
     for (const phrase of DIRECT_APPROVAL_PHRASES) {
-      const candidate = extractMemoryCandidate(`${phrase}, burası bizim ana üssümüz`, {
+      const candidate = extractMemoryCandidate(`${phrase}, this is our main base`, {
         position: { x: 10, y: 64, z: 20 },
         worldId: 'world_main',
         dimension: 'overworld',
@@ -122,9 +123,9 @@ describe('extractMemoryCandidate (Hafıza Adayı Çıkarımı)', () => {
     }
   });
 
-  // Acik onay olmayan konum adlandirmalarinda ask_confirmation karari verildigini dogrular.
-  test('sıradan konum ifadesinde onay sorulacak aday (ask_confirmation) üretir', () => {
-    const candidate = extractMemoryCandidate('Burası evimiz ve kamp alanımız.', {
+  // Verifies that an ask_confirmation decision is made for place naming without explicit approval.
+  test('produces an ask_confirmation candidate for an ordinary place statement', () => {
+    const candidate = extractMemoryCandidate('This is our home and camp area.', {
       position: { x: 50, y: 65, z: -10 },
       worldId: 'world_main',
       dimension: 'overworld',
@@ -137,25 +138,25 @@ describe('extractMemoryCandidate (Hafıza Adayı Çıkarımı)', () => {
     assert.equal(candidate.candidate_type, 'named_place');
   });
 
-  // Kaynak ve sandik belirten mesajlarin uygun aday turune donusturuldugunu dogrular.
-  test('kaynak ve sandık ifadelerini doğru sınıflandırır', () => {
-    const resourceCand = extractMemoryCandidate('Burada elmas ve demir cevheri buldum.');
+  // Verifies that resource and chest messages map to the right candidate type.
+  test('classifies resource and chest statements correctly', () => {
+    const resourceCand = extractMemoryCandidate('I found diamond and iron ore here.');
     assert.ok(resourceCand !== null);
     assert.equal(resourceCand.candidate_type, 'resource_location');
     assert.equal(resourceCand.features.contains_resource, true);
 
-    const chestCand = extractMemoryCandidate('Sandık burada, fazla odunları bırakalım.');
+    const chestCand = extractMemoryCandidate('The chest is here, extra wood goes inside.');
     assert.ok(chestCand !== null);
     assert.equal(chestCand.candidate_type, 'chest_location');
     assert.equal(chestCand.features.contains_chest, true);
   });
 
-  // Bilgi degeri tasimayan genel sohbet ve bos iletilerden aday uretilmedigini test eder.
-  test('hafıza değeri taşımayan sıradan sohbet mesajlarından aday üretmez', () => {
-    const c1 = extractMemoryCandidate('Merhaba bot, nasılsın?');
+  // Tests that no candidate is produced from small talk without information value or empty messages.
+  test('produces no candidate from ordinary chat without memory value', () => {
+    const c1 = extractMemoryCandidate('Hello bot, how are you?');
     assert.equal(c1, null);
 
-    const c2 = extractMemoryCandidate('Hava bugün çok güzel.');
+    const c2 = extractMemoryCandidate('The weather is very nice today.');
     assert.equal(c2, null);
 
     const c3 = extractMemoryCandidate('   ');
@@ -163,42 +164,42 @@ describe('extractMemoryCandidate (Hafıza Adayı Çıkarımı)', () => {
   });
 });
 
-describe('ConfirmationManager (Oyuncu Onay/Ret Akışı ve Güvenlik)', () => {
-  // Onay sorusunun hazirlanmasi ve adayin bekleme durumuna alinmasini test eder.
-  test('onay bekleyen adayı kaydeder ve onay sorusu hazırlar', () => {
+describe('ConfirmationManager (Player Approve/Reject Flow and Safety)', () => {
+  // Tests preparing the confirmation question and putting the candidate on hold.
+  test('stores the pending candidate and prepares a confirmation question', () => {
     const manager = new ConfirmationManager(mockConfig);
-    const candidate = extractMemoryCandidate('Burası gizli sığınağımız.')!;
+    const candidate = extractMemoryCandidate('This is our hidden shelter.')!;
 
     const pending = manager.requestConfirmation(candidate);
     assert.equal(manager.hasPending(), true);
-    assert.ok(pending.promptMessage.includes('Bu konumu hafızama kaydedeyim mi'));
+    assert.ok(pending.promptMessage.includes('Should I save this location to memory'));
     assert.equal(manager.isCandidateApproved(candidate.candidate_id), false);
   });
 
-  // Yetkisiz kullanicidan gelen onay yanitlarinin reddedildigini ve hata firlatildigini test eder.
-  test('yetkisiz oyuncunun onay vermesini engeller ve hata fırlatır', () => {
+  // Tests that confirmation replies from an unauthorized user are rejected with an error.
+  test('blocks an unauthorized player from confirming and throws', () => {
     const manager = new ConfirmationManager(mockConfig);
-    const candidate = extractMemoryCandidate('Burası maden girişi.')!;
+    const candidate = extractMemoryCandidate('This is the mine entrance.')!;
     manager.requestConfirmation(candidate);
 
     assert.throws(
-      () => manager.handlePlayerResponse('UnauthorizedUser', 'evet'),
+      () => manager.handlePlayerResponse('UnauthorizedUser', 'yes'),
       UnauthorizedPlayerError,
     );
   });
 
-  // Yetkili oyuncunun olumlu yanitinda adayin onaylanip olay ve geri bildirim uretildigini dogrular.
-  test('yetkili oyuncunun onay yanıtında (evet/onay) adayı onaylar, kanıt ve feedback üretir', () => {
+  // Verifies that a positive reply from the authorized player approves the candidate and produces an event and feedback.
+  test('approves the candidate on an authorized positive reply (yes/confirm), producing evidence and feedback', () => {
     const manager = new ConfirmationManager(mockConfig);
-    const candidate = extractMemoryCandidate('Burası maden girişi.')!;
+    const candidate = extractMemoryCandidate('This is the mine entrance.')!;
     manager.requestConfirmation(candidate);
 
-    const result = manager.handlePlayerResponse('Hyperion', 'Evet, kaydet');
+    const result = manager.handlePlayerResponse('Hyperion', 'Yes, save');
     assert.equal(result.status, 'approved');
     assert.equal(result.candidate?.status, 'approved');
     assert.equal(manager.isCandidateApproved(candidate.candidate_id), true);
 
-    // Uretilen olay ve geri bildirim kayitlari gecerli olmali.
+    // The produced event and feedback records must be valid.
     assert.ok(result.event !== undefined);
     assert.ok(result.event.event_id.startsWith('evt_'));
     assert.equal(result.event.event_type, 'confirmation');
@@ -209,13 +210,13 @@ describe('ConfirmationManager (Oyuncu Onay/Ret Akışı ve Güvenlik)', () => {
     assert.equal(result.feedback.simulated_reward, 1.0);
   });
 
-  // Yetkili oyuncunun olumsuz yanitinda adayin reddedilip ceza odulu uretildigini dogrular.
-  test('yetkili oyuncunun ret yanıtında (hayır/iptal) adayı reddeder ve ceza ödülü üretir', () => {
+  // Verifies that a negative reply from the authorized player rejects the candidate with a penalty reward.
+  test('rejects the candidate on an authorized negative reply (no/cancel) and produces a penalty reward', () => {
     const manager = new ConfirmationManager(mockConfig);
-    const candidate = extractMemoryCandidate('Burası gereksiz bir yer.')!;
+    const candidate = extractMemoryCandidate('This is a useless place.')!;
     manager.requestConfirmation(candidate);
 
-    const result = manager.handlePlayerResponse('Hyperion', 'hayır');
+    const result = manager.handlePlayerResponse('Hyperion', 'no');
     assert.equal(result.status, 'rejected');
     assert.equal(result.candidate?.status, 'rejected');
     assert.equal(manager.isCandidateApproved(candidate.candidate_id), false);
@@ -225,20 +226,20 @@ describe('ConfirmationManager (Oyuncu Onay/Ret Akışı ve Güvenlik)', () => {
     assert.equal(result.feedback.simulated_reward, -0.25);
   });
 
-  // Ne onay ne ret iceren belirsiz yanitlarda adayin askida tutuldugunu test eder.
-  test('belirsiz yanıtta adayı beklemede tutar', () => {
+  // Tests that the candidate stays on hold for an ambiguous reply with neither approval nor rejection.
+  test('keeps the candidate pending on an ambiguous reply', () => {
     const manager = new ConfirmationManager(mockConfig);
-    const candidate = extractMemoryCandidate('Burası orman evi.')!;
+    const candidate = extractMemoryCandidate('This is the forest house.')!;
     manager.requestConfirmation(candidate);
 
-    const result = manager.handlePlayerResponse('Hyperion', 'Bilmiyorum bakarız');
+    const result = manager.handlePlayerResponse('Hyperion', 'Maybe, we will see later');
     assert.equal(result.status, 'pending');
     assert.equal(manager.hasPending(), true);
     assert.equal(manager.isCandidateApproved(candidate.candidate_id), false);
   });
 
-  // Guvenlik denetimi: Onayli listede yer almayan varlik kimligine go_to yapilamayacagini dogrular.
-  test('güvenlik: onaylanmamış hedef kimliğine go_to çağrısını reddeder', () => {
+  // Safety check: go_to must not be possible to an entity id that is not in the approved list.
+  test('safety: rejects go_to to an unapproved target id', () => {
     const manager = new ConfirmationManager(mockConfig);
     const approvedEntities = new Map<string, { entity_id: `ent_${string}` }>();
     approvedEntities.set('ent_verified_chest', { entity_id: 'ent_verified_chest' });

@@ -1,14 +1,14 @@
 /**
- * go-to.ts - Dogrulanmis hedefe gitme becerisi.
+ * go-to.ts - Skill for going to a verified target.
  *
- * Bu modul botun yalnizca oyuncu tarafindan onaylanmis ve dayanak kaniti
- * bulunan konumlara guvenli rota planlayarak gitmesini saglar.
- * Oyuncu onayi veya acik gitme istegi yoksa ya da hedef onayli hafizada
- * bulunmuyorsa kesinlikle koordinat uydurmaz ve hareketi reddeder.
+ * This module makes the bot plan a safe route only to positions approved by the
+ * player and backed by evidence.
+ * Without player approval or an explicit go request, or if the target is not in
+ * approved memory, it never fabricates coordinates and refuses to move.
  *
- * Girdi: AgentResponse ('go_to' eylemi ve target_entity_id), SkillContext.
- * Cikti: SkillResult (verified_success veya failed/cancelled/timed_out).
- * Rol: Izinli bes temel beceriden biri olan konumlar arasi seyahati yonetir.
+ * Input: AgentResponse ('go_to' action and target_entity_id), SkillContext.
+ * Output: SkillResult (verified_success or failed/cancelled/timed_out).
+ * Role: manages travel between locations, one of the five allowed core skills.
  */
 
 import type { EntityId } from '../domain/types.js';
@@ -23,75 +23,75 @@ import {
   type SkillWorldAdapter,
 } from './contracts.js';
 
-// Hedefe varis kabul mesafesi (blok cinsinden).
+// Arrival acceptance distance to the target (in blocks).
 export const GO_TO_ARRIVAL_RADIUS_BLOCKS = 2;
-// Varsayilan rota yeniden planlama (replan) deneme sayisi.
+// Default number of route replan attempts.
 export const DEFAULT_GO_TO_MAX_REPLANS = 2;
 
-// Onayli hedefe gitme is akisini yoneten beceri sinifi.
+// Skill class managing the workflow of going to an approved target.
 export class GoToSkill implements SkillExecutor {
   constructor(
-    // Dunya erisim ve hareket bagdastiricisi.
+    // World access and movement adapter.
     private readonly world: SkillWorldAdapter,
-    // Varis kabul yaricapi.
+    // Arrival acceptance radius.
     private readonly arrivalRadiusBlocks = GO_TO_ARRIVAL_RADIUS_BLOCKS,
   ) {}
 
-  // Hedefe gitme gorevini dogrular, planlar ve varisi teyit eder.
+  // Validates and plans the go-to task and confirms arrival.
   async execute(response: AgentResponse, context: SkillContext): Promise<SkillResult> {
-    // Eylem adi 'go_to' degilse hemen reddet.
+    // Reject immediately if the action name is not 'go_to'.
     if (response.action !== 'go_to') {
-      return { status: 'failed', message: 'Geçersiz beceri çağrısı: go_to bekleniyordu.' };
+      return { status: 'failed', message: 'Invalid skill call: expected go_to.' };
     }
 
-    // Oyuncu yetkisi veya onayi yoksa hareket baslatilamaz.
+    // Movement cannot start without player authorization or approval.
     if (!context.player_authorized) {
-      return { status: 'failed', message: 'Oyuncu onayı olmadan go_to çalıştırılamaz.' };
+      return { status: 'failed', message: 'go_to cannot run without player approval.' };
     }
 
-    // Gercek oyuncudan acik bir gitme/yonlendirme istegi gelmemisse reddet.
+    // Reject if no explicit go/navigation request came from a real player.
     if (context.player_navigation_requested === false) {
       return {
         status: 'failed',
-        message: 'Gerçek oyuncunun açık gitme isteği doğrulanmadan go_to çalıştırılamaz.',
+        message: "go_to cannot run until the real player's explicit go request is verified.",
       };
     }
 
-    // target_entity_id argumanini kontrol et.
+    // Check the target_entity_id argument.
     const rawTargetId = response.action_args['target_entity_id'];
     if (typeof rawTargetId !== 'string' || !rawTargetId.startsWith('ent_')) {
-      return { status: 'failed', message: 'Geçersiz veya eksik target_entity_id.' };
+      return { status: 'failed', message: 'Invalid or missing target_entity_id.' };
     }
 
     const targetEntityId = rawTargetId as EntityId;
-    // Hedef varligi yalnizca onaylanmis kalici hafizadan coz.
+    // Resolve the target entity only from approved persistent memory.
     const targetEntity = this.world.resolveApprovedEntity(targetEntityId);
 
-    // Onayli hafizada yoksa koordinat uydurulamaz.
+    // If it is not in approved memory, coordinates cannot be fabricated.
     if (!targetEntity) {
       return {
         status: 'failed',
-        message: `Hedef kayıt (${targetEntityId}) onaylı hafızada bulunamadı; koordinat uydurulamaz.`,
+        message: `Target record (${targetEntityId}) not found in approved memory; coordinates cannot be fabricated.`,
       };
     }
 
-    // Dogrulanmis dayanak olay kimligi (kanit) yoksa reddet.
+    // Reject if there is no verified evidence event ID.
     if (targetEntity.evidence_ids.length === 0) {
       return {
         status: 'failed',
-        message: `Hedef kayıt (${targetEntityId}) için doğrulanmış dayanak olay kimliği yok.`,
+        message: `No verified evidence event ID for target record (${targetEntityId}).`,
       };
     }
 
-    // Hedefin konumu kayitli degilse tahmin edilemez.
+    // If the target position is not recorded, it cannot be guessed.
     if (targetEntity.position === null) {
       return {
         status: 'failed',
-        message: `Hedef kaydın (${targetEntityId}) konumu bilinmiyor; koordinat tahmin edilemez.`,
+        message: `Position of target record (${targetEntityId}) is unknown; coordinates cannot be guessed.`,
       };
     }
 
-    // Botun mevcut durumu ile hedefin dunya ve boyutunu karsilastir.
+    // Compare the bot's current state with the target's world and dimension.
     const initialBot = this.world.getBotState();
     if (
       initialBot.world_id !== targetEntity.world_id ||
@@ -99,52 +99,52 @@ export class GoToSkill implements SkillExecutor {
     ) {
       return {
         status: 'failed',
-        message: `Hedef (${targetEntityId}) farklı dünya veya boyutta (${targetEntity.world_id}/${targetEntity.dimension}).`,
+        message: `Target (${targetEntityId}) is in a different world or dimension (${targetEntity.world_id}/${targetEntity.dimension}).`,
       };
     }
 
     const targetPosition = targetEntity.position;
     const maxReplans = context.max_replans ?? DEFAULT_GO_TO_MAX_REPLANS;
 
-    // Zaman asimi ve iptal sinyali korumasi altinda hareketi yurut.
+    // Run the movement under timeout and cancellation protection.
     const outcome = await runWithTimeoutAndAbort(async (signal) => {
       try {
         let attempt = 0;
         let lastError: string | undefined;
 
-        // Yeniden planlama hakki kadar rotayi dene.
+        // Try the route up to the replan allowance.
         while (attempt <= maxReplans) {
           if (signal.aborted) {
-            return classifyAbortSignal(signal, 'Hedefe gitme görevi iptal edildi.');
+            return classifyAbortSignal(signal, 'Go-to task was cancelled.');
           }
 
           try {
-            // Pathfinder ile hedefe dogru hareket et.
+            // Move toward the target with the pathfinder.
             await this.world.moveToPosition(targetPosition, this.arrivalRadiusBlocks, signal);
             lastError = undefined;
             break;
           } catch (err) {
             if (signal.aborted) {
-              return classifyAbortSignal(signal, 'Hedefe gitme görevi iptal edildi.');
+              return classifyAbortSignal(signal, 'Go-to task was cancelled.');
             }
             lastError = err instanceof Error ? err.message : String(err);
             attempt++;
           }
         }
 
-        // Yeniden planlamalar tukendigi halde ulasilamadiysa hata dondur.
+        // Return an error if the target was not reached after all replans.
         if (lastError !== undefined) {
           return {
             status: 'failed' as const,
-            message: `Hedefe (${targetEntityId}) güvenli yol bulunamadı (${maxReplans} yeniden planlama denendi): ${lastError}`,
+            message: `No safe path found to target (${targetEntityId}) (${maxReplans} replans attempted): ${lastError}`,
           };
         }
 
         if (signal.aborted) {
-          return classifyAbortSignal(signal, 'Hedefe gitme görevi iptal edildi.');
+          return classifyAbortSignal(signal, 'Go-to task was cancelled.');
         }
 
-        // Varis sonrasi bot durumunu ve boyutunu dogrula.
+        // Verify bot state and dimension after arrival.
         const finalBot = this.world.getBotState();
         if (
           finalBot.world_id !== targetEntity.world_id ||
@@ -152,26 +152,26 @@ export class GoToSkill implements SkillExecutor {
         ) {
           return {
             status: 'failed' as const,
-            message: 'Varışta dünya veya boyut doğrulaması başarısız oldu.',
+            message: 'World or dimension verification failed on arrival.',
           };
         }
 
-        // Hedefe kalan mesafeyi hesapla ve varis yaricapinda oldugunu teyit et.
+        // Compute the remaining distance and confirm it is within the arrival radius.
         const distance = euclideanDistance3D(finalBot.position, targetPosition);
         if (distance > this.arrivalRadiusBlocks) {
           return {
             status: 'failed' as const,
-            message: `Hedefe yeterince yaklaşılamadı (${distance.toFixed(2)} > ${this.arrivalRadiusBlocks} blok).`,
+            message: `Could not get close enough to the target (${distance.toFixed(2)} > ${this.arrivalRadiusBlocks} blocks).`,
           };
         }
 
-        // Basarili varis sonucunu dondur.
+        // Return the successful arrival result.
         return {
           status: 'verified_success' as const,
-          message: `Onaylı hedefe (${targetEntity.name}, ${targetEntityId}) ${distance.toFixed(2)} blok mesafede ulaşıldı.`,
+          message: `Reached approved target (${targetEntity.name}, ${targetEntityId}) at ${distance.toFixed(2)} blocks.`,
         };
       } finally {
-        // Hareket bittiginde temizlik yap.
+        // Clean up when movement ends.
         await this.stop();
       }
     }, context);
@@ -179,17 +179,17 @@ export class GoToSkill implements SkillExecutor {
     return outcome.ok ? outcome.value : outcome.result;
   }
 
-  // Pathfinder hedefini ve hareket tuslarini sifirlar.
+  // Resets the pathfinder goal and movement keys.
   async stop(): Promise<void> {
     try {
       this.world.clearPathfinderGoal();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
     try {
       this.world.clearControlStates();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
   }
 }

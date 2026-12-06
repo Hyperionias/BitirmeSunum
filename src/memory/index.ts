@@ -1,20 +1,20 @@
 /**
- * Hafiza (memory) modulunun kamu arayuzu (barrel) dosyasi.
+ * Public interface (barrel) file of the memory module.
  *
- * Bu dosya, hafiza paketinin alt modullerini tek bir noktadan disa acar:
- * adaylar, dogrulama, guncelleme, graf deposu, graf taramasi ve M0-M1-M2
- * getirme yontemleri. Kullanici kodlari bu modulden import ederek tum hafiza
- * API'sine erisir.
+ * This file exposes the memory package's submodules from a single point:
+ * candidates, validation, updates, graph store, graph traversal and M0-M1-M2
+ * retrieval methods. Consumers import from this module to access the whole memory
+ * API.
  *
- * Girdi: yok; yalnizca re-export islemleri yapar.
- * Cikti: alt modullerdeki tum public tipler ve fonksiyonlar.
- * Projedeki rolu: hafiza alt sisteminin tek giris noktasini saglar.
+ * Input: none; only re-exports.
+ * Output: all public types and functions of the submodules.
+ * Role in the project: single entry point of the memory subsystem.
  */
 export * from './candidates.js';
-// Aday cikarma ve dogrulama bilesenlerini disa acar.
+// Exposes candidate extraction and validation components.
 export * from './validation.js';
 export * from './updates.js';
-// Graf tabanli ve vektor tabanli getirme yontemlerini disa acar.
+// Exposes graph-based and vector-based retrieval methods.
 export * from './graph/graph-store.js';
 export * from './graph/traversal.js';
 export * from './retrieval/budget.js';

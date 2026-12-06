@@ -1,45 +1,49 @@
 /**
- * Metin gomme (embedding) hizmeti.
+ * Text embedding service.
  *
- * Bu modul, Ollama uzerinden metin icin sabit boyutlu bir gomme vektoru uretir.
- * Girdi: ham metin. Cikti: Float32Array biciminde sayisal vektor.
- * Projedeki rolu: hafiza kayitlari ile sorgular arasinda vektor benzerligi aramasi
- * yapilabilmesi icin metinleri vektore cevirir (M1 ve M2 bellek yontemlerinin temeli).
+ * This module produces a fixed-size (768) embedding vector for text via the
+ * Google Gemini Embedding API (gemini-embedding-2).
+ * Input: raw text. Output: numeric vector as a Float32Array.
+ * Role in the project: converts text to vectors so memory records and queries can be
+ * compared by vector similarity (the basis of the M1 and M2 memory methods).
  */
 import type { AppConfig } from '../config/schema.js';
-import type { OllamaClient } from './ollama-client.js';
+import type { GoogleAiClient } from './google-client.js';
 
-// Metin gomme vektoru ureten hizmetin dis arayuzu.
+// External interface of a service that produces text embedding vectors.
 export interface EmbeddingService {
-  // Verilen metni gomme vektorune cevirir; sonuc Float32Array olarak doner.
+  // Converts the given text to an embedding vector; returns a Float32Array.
   generateTextEmbedding: (text: string) => Promise<Float32Array>;
 }
 
-// Ollama'nin dondurmesi beklenen sabit vektor boyutu.
-const EMBEDDING_DIMENSION = 4096;
+// Google gemini-embedding-2 vector size (fixed to 768 via outputDimensionality).
+export const EMBEDDING_DIMENSION = 768;
 
-// Ollama istemcisi ve uygulama ayarlarindan somut bir gomme hizmeti olusturur.
-export function createEmbeddingService(ollamaClient: OllamaClient, config: AppConfig): EmbeddingService {
-  // Istek zaman asimi suresi ayarlardan alinir.
-  const requestTimeoutMs = config.ollama.request_timeout_ms;
-  // Son kullanilan model adi tutulur; model degisirse uyari verilir.
+// Builds a concrete embedding service from the Google AI client and app config.
+export function createEmbeddingService(
+  client: GoogleAiClient,
+  config: AppConfig,
+): EmbeddingService {
+  const requestTimeoutMs = config.google_ai.request_timeout_ms;
   let lastModel = '';
 
   return {
-    generateTextEmbedding: async (text) => {
-      // Bos veya yalnizca bosluk iceren metin reddedilir.
+    generateTextEmbedding: async (text: string) => {
+      // Empty or whitespace-only text is rejected.
       if (!text.trim()) {
         throw new Error('Input text cannot be empty or only whitespace');
       }
 
-      // Model kontrolu
-      const model = config.ollama.embedding_model ?? 'llama3.2-16b:latest';
+      // Model check
+      const model = config.google_ai.embedding_model ?? 'gemini-embedding-2';
       if (model !== lastModel) {
-        console.warn(`Embedding model changed from "${lastModel}" to "${model}". This may cause inconsistencies.`);
+        if (lastModel) {
+          console.warn(`Embedding model changed from "${lastModel}" to "${model}". This may cause inconsistencies.`);
+        }
         lastModel = model;
       }
 
-      // Uzun suren istegi yakalamak icin zaman asimi mekanizmasi kurulur.
+      // Set up a timeout to catch long-running requests.
       let timeoutId: NodeJS.Timeout | undefined;
       const timeoutPromise = new Promise<never>((_, reject) => {
         timeoutId = setTimeout(() => {
@@ -48,26 +52,23 @@ export function createEmbeddingService(ollamaClient: OllamaClient, config: AppCo
       });
 
       try {
-        // Gomme istegi ile zaman asimi promise'i yaristirilir.
+        // Race the embedding request against the timeout promise.
         const embedding = await Promise.race([
-          ollamaClient.embed(text),
+          client.embed(text),
           timeoutPromise,
         ]);
 
-        // Beklenenden farkli boyutta vektor gelirse istek reddedilir.
+        // Reject vectors whose size differs from the expected one.
         if (embedding.length !== EMBEDDING_DIMENSION) {
           throw new Error(`Unexpected embedding dimension: expected ${EMBEDDING_DIMENSION}, got ${embedding.length}`);
         }
         return embedding;
       } catch (error: unknown) {
-        // Zaman asimi hatasi oldugu gibi iletilir.
         if (error instanceof Error && error.message === 'Embedding request timed out') {
           throw error;
         }
-        // Diger hatalar daha aciklayici bir mesajla sarilir.
         throw new Error(`Failed to generate text embedding: ${error instanceof Error ? error.message : String(error)}`);
       } finally {
-        // Zamanlayici basarili veya basarisiz her durumda temizlenir.
         if (timeoutId) {
           clearTimeout(timeoutId);
         }

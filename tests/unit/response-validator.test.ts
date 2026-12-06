@@ -1,11 +1,11 @@
 /**
- * response-validator.test.ts - Model yaniti dogrulama birim testleri.
+ * response-validator.test.ts - Model response validation unit tests.
  *
- * Bu dosya src/llm/response-validator.ts modulunu test eder:
- *   - validateAgentResponse fonksiyonunun model yanitindaki tum alanlari denetlemesi,
- *   - reply, evidence_ids, action, action_args, memory_decision alanlarinin varligi,
- *   - Gorus hatti gereksinimi (require_line_of_sight) durumunda dayanak kontrolu,
- *   - Izinli eylemler ve eylemlere ozgu zorunlu parametrelerin (target_entity_id, count, chest_entity_id) dogrulanmasi.
+ * This file tests the src/llm/response-validator.ts module:
+ *   - validateAgentResponse checking every field of the model response,
+ *   - presence of the reply, evidence_ids, action, action_args, memory_decision fields,
+ *   - evidence check when line of sight is required (require_line_of_sight),
+ *   - validation of allowed actions and their required parameters (target_entity_id, count, chest_entity_id).
  */
 
 import assert from 'node:assert/strict';
@@ -15,7 +15,7 @@ import type { AppConfig } from '../../src/config/schema.js';
 import { validateAgentResponse } from '../../src/llm/response-validator.js';
 
 describe('validateAgentResponse', () => {
-  // Testler icin temel yapilandirma nesnesi.
+  // Base configuration object for the tests.
   const config: AppConfig = {
     schema_version: '1.0',
     minecraft: {
@@ -26,8 +26,9 @@ describe('validateAgentResponse', () => {
       version: null,
       auth: 'offline',
     },
-    ollama: {
-      base_url: 'http://ollama:11437/api/chat/completions',
+    google_ai: {
+      api_key: 'test-key',
+      base_url: 'https://generativelanguage.googleapis.com/v1beta',
       chat_model: null,
       embedding_model: null,
       request_timeout_ms: 5000,
@@ -44,7 +45,7 @@ describe('validateAgentResponse', () => {
     pretest_settings_frozen: false,
   };
 
-  // Tum alanlari eksiksiz ve semaya uygun yanitin gecerli kabul edildigini dogrular.
+  // Verifies that a complete, schema-conforming response is accepted as valid.
   it('should return valid: true for a well-formed response', () => {
     const response = {
       reply: 'Hello, world!',
@@ -63,7 +64,7 @@ describe('validateAgentResponse', () => {
     assert.strictEqual(result.valid, true);
   });
 
-  // reply alani eksik oldugunda dogrulamanin basarisiz oldugunu test eder.
+  // Tests that validation fails when reply is missing.
   it('should return valid: false for missing reply', () => {
     const response = {
       evidence_ids: ['evt_1'],
@@ -83,7 +84,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('reply')));
   });
 
-  // evidence_ids alani eksik oldugunda dogrulamanin basarisiz oldugunu test eder.
+  // Tests that validation fails when evidence_ids is missing.
   it('should return valid: false for missing evidence_ids', () => {
     const response = {
       reply: 'Hello, world!',
@@ -103,7 +104,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('evidence_ids')));
   });
 
-  // action alani eksik oldugunda hatanin tespit edildigini test eder.
+  // Tests that an error is detected when action is missing.
   it('should return valid: false for missing action', () => {
     const response = {
       reply: 'Hello, world!',
@@ -123,7 +124,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('action')));
   });
 
-  // action_args alani eksik oldugunda hatanin tespit edildigini test eder.
+  // Tests that an error is detected when action_args is missing.
   it('should return valid: false for missing action_args', () => {
     const response = {
       reply: 'Hello, world!',
@@ -143,7 +144,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('action_args')));
   });
 
-  // memory_decision alani eksik oldugunda hatanin tespit edildigini test eder.
+  // Tests that an error is detected when memory_decision is missing.
   it('should return valid: false for missing memory_decision', () => {
     const response = {
       reply: 'Hello, world!',
@@ -158,7 +159,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('memory_decision')));
   });
 
-  // memory_decision icinde candidate_id eksik oldugunda dogrulamanin reddettigini dogrular.
+  // Verifies rejection when candidate_id is missing in memory_decision.
   it('should return valid: false for missing candidate_id in memory_decision', () => {
     const response = {
       reply: 'Hello, world!',
@@ -178,7 +179,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('candidate_id')));
   });
 
-  // memory_decision icinde decision alani eksik oldugunda reddedildigini test eder.
+  // Tests rejection when decision is missing in memory_decision.
   it('should return valid: false for missing decision in memory_decision', () => {
     const response = {
       reply: 'Hello, world!',
@@ -198,7 +199,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('decision')));
   });
 
-  // memory_decision icinde requires_confirmation eksik oldugunda reddedildigini dogrular.
+  // Verifies rejection when requires_confirmation is missing in memory_decision.
   it('should return valid: false for missing requires_confirmation in memory_decision', () => {
     const response = {
       reply: 'Hello, world!',
@@ -218,7 +219,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('requires_confirmation')));
   });
 
-  // memory_decision icinde reason gerekce metni eksik oldugunda reddedildigini test eder.
+  // Tests rejection when the reason text is missing in memory_decision.
   it('should return valid: false for missing reason in memory_decision', () => {
     const response = {
       reply: 'Hello, world!',
@@ -238,7 +239,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('reason')));
   });
 
-  // Gorus hatti zorunlu iken bos evidence_ids dizisinin reddedildigini test eder.
+  // Tests that empty evidence_ids is rejected when line of sight is required.
   it('should return valid: false for empty evidence_ids when require_line_of_sight is true', () => {
     const response = {
       reply: 'Hello, world!',
@@ -256,10 +257,10 @@ describe('validateAgentResponse', () => {
     const result = validateAgentResponse(response, config);
     assert.strictEqual(result.valid, false);
     assert.ok(Array.isArray(result.errors));
-    assert.ok(result.errors.some(err => err.includes('Eksik dayanaklar')));
+    assert.ok(result.errors.some(err => err.includes('Missing evidence')));
   });
 
-  // Gorus hatti zorunlu degilken bos evidence_ids dizisinin kabul edildigini dogrular.
+  // Verifies that empty evidence_ids is accepted when line of sight is not required.
   it('should return valid: true for empty evidence_ids when require_line_of_sight is false', () => {
     const configWithoutLineOfSight = { ...config, observation: { ...config.observation, require_line_of_sight: false as any } } as any;
     const response = {
@@ -279,7 +280,7 @@ describe('validateAgentResponse', () => {
     assert.strictEqual(result.valid, true);
   });
 
-  // Izinli bes beceri disinda gecersiz bir eylem adi geldiginde reddedildigini dogrular.
+  // Verifies that an invalid action name outside the allowed skills is rejected.
   it('should return valid: false for invalid action', () => {
     const response = {
       reply: 'Hello, world!',
@@ -300,7 +301,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('action')));
   });
 
-  // go_to eyleminde target_entity_id parametresi eksik oldugunda reddedildigini test eder.
+  // Tests rejection when target_entity_id is missing in a go_to action.
   it('should return valid: false for missing target_entity_id in go_to action_args', () => {
     const response = {
       reply: 'Hello, world!',
@@ -321,7 +322,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('target_entity_id')));
   });
 
-  // collect_oak eyleminde count negatif veya gecersiz oldugunda reddedildigini test eder.
+  // Tests rejection when count is negative or invalid in a collect_oak action.
   it('should return valid: false for invalid count in collect_oak action_args', () => {
     const response = {
       reply: 'Hello, world!',
@@ -342,7 +343,7 @@ describe('validateAgentResponse', () => {
     assert.ok(result.errors.some(err => err.includes('count')));
   });
 
-  // deposit eyleminde chest_entity_id eksik oldugunda reddedildigini test eder.
+  // Tests rejection when chest_entity_id is missing in a deposit action.
   it('should return valid: false for missing chest_entity_id in deposit action_args', () => {
     const response = {
       reply: 'Hello, world!',
@@ -361,5 +362,31 @@ describe('validateAgentResponse', () => {
     assert.strictEqual(result.valid, false);
     assert.ok(Array.isArray(result.errors));
     assert.ok(result.errors.some(err => err.includes('chest_entity_id')));
+  });
+
+  // In M0 mode, empty evidence_ids must be valid even with the line-of-sight rule on.
+  it('should accept empty evidence_ids in M0 mode even with require_line_of_sight', () => {
+    const response = {
+      reply: 'Ok.',
+      evidence_ids: [],
+      action: 'none',
+      action_args: {},
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'M0' },
+    };
+    const result = validateAgentResponse(response, config, undefined, 'M0');
+    assert.strictEqual(result.valid, true);
+  });
+
+  // In M0 mode, sending evidence must be rejected.
+  it('should reject non-empty evidence_ids in M0 mode', () => {
+    const response = {
+      reply: 'Ok.',
+      evidence_ids: ['evt_1'],
+      action: 'none',
+      action_args: {},
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'M0' },
+    };
+    const result = validateAgentResponse(response, config, undefined, 'M0');
+    assert.strictEqual(result.valid, false);
   });
 });

@@ -1,10 +1,10 @@
-# Konuşma, Hafıza Adayı ve Onay Modülü
+# Conversation, Memory Candidate and Confirmation Module
 
-Bu modül oyuncu-bot konuşma penceresini, hafıza adaylarının çıkarımını ve yetkili oyuncu onay/ret akışını yönetir.
+This module manages the player-bot conversation window, memory candidate extraction and the authorized player's approve/reject flow.
 
-## Dosyalar
+## Files
 
-- `recent-messages.ts`: Son altı mesajı (veya yapılandırılan sayıda mesajı) tutan kayan pencere; konuşma olayları üretir ve M0/M1/M2 istemlerine uygun biçimlendirir.
-- `candidate-extractor.ts`: Konuşmadan hafıza adaylarını ve özellik vektörünü (`explicit_memory_request`, `player_named_location`, `contains_resource`, `contains_chest` vb.) çıkarır. Açık "bunu hatırla" ifadeleri doğrudan onay gerektirir.
-- `confirmation.ts`: `ConfirmationManager` sınıfı üzerinden onay bekleyen adayları yönetir. Yalnızca yetkili oyuncunun cevabını işler; onaylanan adayı kalıcı kayda hazırlar, reddedilen veya onaysız adayların `go_to` veya kalıcı konuma erişmesini engeller.
-- `index.ts`: Modül dışa aktarımları.
+- `recent-messages.ts`: Sliding window holding the last six (or configured number of) messages; produces conversation events and formats them for M0/M1/M2 prompts.
+- `candidate-extractor.ts`: Extracts memory candidates and the feature vector (`explicit_memory_request`, `player_named_location`, `contains_resource`, `contains_chest`, etc.) from the conversation. Explicit "remember this" phrases require direct approval.
+- `confirmation.ts`: Manages candidates awaiting confirmation via the `ConfirmationManager` class. Only processes the authorized player's replies; prepares approved candidates for persistence and prevents rejected or unconfirmed candidates from reaching `go_to` or persistent locations.
+- `index.ts`: Module exports.

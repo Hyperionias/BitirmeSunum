@@ -9,6 +9,7 @@ data/memory/*.jsonl
 data/memory/entities.json
 data/memory/relations.json
 data/memory/policy.json
+data/memory/embeddings-cache.json
 data/snapshots/*
 !data/snapshots/README.md
 data/runs/*
@@ -19,5 +20,10 @@ experiments/answer-keys/*
 !experiments/answer-keys/README.md
 output/results/*
 !output/results/README.md
+!output/results/memory_report_*.md
+!output/results/memory_report_*.json
+!output/results/memory_runs_*.jsonl
+!output/results/feedback_summary.md
+!output/results/feedback_comparison.json
 output/logs/*
 !output/logs/README.md

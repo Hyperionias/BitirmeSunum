@@ -1,13 +1,13 @@
 /**
- * follow-player.ts - Yetkili oyuncuyu takip etme becerisi.
+ * follow-player.ts - Skill for following the authorized player.
  *
- * Bu modul botun yalnizca yetkili ve gorunur olan oyuncuyu guvenli mesafeden
- * takip etmesini saglar. Oyuncu goruste degilse tahmini koordinata yurumez,
- * takip sirasinda oyuncu gorusten cikarsa hareketi durdurur.
+ * This module makes the bot follow only the authorized and visible player at a safe
+ * distance. It does not walk to estimated coordinates if the player is not visible,
+ * and stops moving if the player leaves sight during following.
  *
- * Girdi: AgentResponse ('follow_player' eylemi), SkillContext.
- * Cikti: SkillResult (verified_success veya failed/cancelled/timed_out).
- * Rol: Izinli bes temel beceriden biri olan oyuncu eslik etme islevini yurutur.
+ * Input: AgentResponse ('follow_player' action), SkillContext.
+ * Output: SkillResult (verified_success or failed/cancelled/timed_out).
+ * Role: runs player escorting, one of the five allowed core skills.
  */
 
 import type { AgentResponse } from '../llm/response-schema.js';
@@ -21,136 +21,136 @@ import {
   type SkillWorldAdapter,
 } from './contracts.js';
 
-// Varsayilan oyuncu takip mesafesi (blok cinsinden).
+// Default player follow distance (in blocks).
 export const DEFAULT_FOLLOW_DISTANCE_BLOCKS = 2;
-// Varsayilan rota yeniden planlama (replan) hakki.
+// Default route replan allowance.
 export const DEFAULT_MAX_REPLANS = 2;
 
-// Yetkili oyuncuyu adim adim takip eden beceri sinifi.
+// Skill class that follows the authorized player step by step.
 export class FollowPlayerSkill implements SkillExecutor {
   constructor(
-    // Dunya erisim ve hareket bagdastiricisi.
+    // World access and movement adapter.
     private readonly world: SkillWorldAdapter,
-    // Takip sirasinda korunacak azami mesafe.
+    // Maximum distance to keep while following.
     private readonly followDistanceBlocks = DEFAULT_FOLLOW_DISTANCE_BLOCKS,
   ) {}
 
-  // Takip gorevini dogrular, gorunurlugu denetler ve oyuncuya dogru ilerler.
+  // Validates the follow task, checks visibility and moves toward the player.
   async execute(response: AgentResponse, context: SkillContext): Promise<SkillResult> {
-    // Eylem adi 'follow_player' degilse hemen reddet.
+    // Reject immediately if the action name is not 'follow_player'.
     if (response.action !== 'follow_player') {
-      return { status: 'failed', message: 'Geçersiz beceri çağrısı: follow_player bekleniyordu.' };
+      return { status: 'failed', message: 'Invalid skill call: expected follow_player.' };
     }
 
-    // Oyuncu yetkilendirilmemisse takip baslatilamaz.
+    // Following cannot start if the player is not authorized.
     if (!context.player_authorized) {
-      return { status: 'failed', message: 'Yetkisiz oyuncu için takip başlatılamaz.' };
+      return { status: 'failed', message: 'Cannot start following for an unauthorized player.' };
     }
 
     const maxReplans = context.max_replans ?? DEFAULT_MAX_REPLANS;
 
-    // Zaman asimi ve iptal korumasi altinda takip dongusunu yurut.
+    // Run the follow loop under timeout and cancellation protection.
     const outcome = await runWithTimeoutAndAbort(async (signal) => {
       try {
-        // Yetkili oyuncunun guncel durumunu al.
+        // Get the authorized player's current state.
         const player = this.world.getAuthorizedPlayerState();
-        // Oyuncu yoksa veya botun gorus alaninda degilse tahmini koordinata gidilemez.
+        // Cannot go to estimated coordinates if the player is missing or out of the bot's sight.
         if (!player || !player.visible) {
           await this.stop();
           return {
             status: 'failed' as const,
-            message: 'Yetkili oyuncu görünür değil; tahmini koordinata yürünmez.',
+            message: 'Authorized player is not visible; not walking to estimated coordinates.',
           };
         }
 
-        // Bot ile oyuncunun ayni dunya ve boyutta oldugunu dogrula.
+        // Verify the bot and the player are in the same world and dimension.
         const botInitial = this.world.getBotState();
         if (botInitial.world_id !== player.world_id || botInitial.dimension !== player.dimension) {
           await this.stop();
           return {
             status: 'failed' as const,
-            message: 'Yetkili oyuncu farklı dünya veya boyutta.',
+            message: 'Authorized player is in a different world or dimension.',
           };
         }
 
         let attempt = 0;
         let lastError: string | undefined;
 
-        // Yeniden planlama hakki kadar oyuncuyu takip adimini calistir.
+        // Run the follow step up to the replan allowance.
         while (attempt <= maxReplans) {
           if (signal.aborted) {
-            return classifyAbortSignal(signal, 'Takip görevi iptal edildi.');
+            return classifyAbortSignal(signal, 'Follow task was cancelled.');
           }
 
-          // Her adim oncesi oyuncunun hala gorunur oldugunu teyit et.
+          // Confirm the player is still visible before each step.
           const currentPlayer = this.world.getAuthorizedPlayerState();
           if (!currentPlayer || !currentPlayer.visible) {
             await this.stop();
             return {
               status: 'failed' as const,
-              message: 'Takip sırasında yetkili oyuncu görüşten çıktı; hareket durduruldu.',
+              message: 'Authorized player left sight during following; movement stopped.',
             };
           }
 
           try {
-            // Oyuncunun guncel konumuna dogru bir takip adimi at.
+            // Take a follow step toward the player's current position.
             await this.world.followPlayerStep(currentPlayer.position, this.followDistanceBlocks, signal);
             lastError = undefined;
             break;
           } catch (err) {
             if (signal.aborted) {
-              return classifyAbortSignal(signal, 'Takip görevi iptal edildi.');
+              return classifyAbortSignal(signal, 'Follow task was cancelled.');
             }
             lastError = err instanceof Error ? err.message : String(err);
             attempt++;
           }
         }
 
-        // Tum denemelere ragmen rota olusturulamadiysa hata bildir.
+        // Report an error if no route could be built despite all attempts.
         if (lastError !== undefined) {
           return {
             status: 'failed' as const,
-            message: `Takip rotası bulunamadı (${maxReplans} yeniden planlama denendi): ${lastError}`,
+            message: `Follow route not found (${maxReplans} replans attempted): ${lastError}`,
           };
         }
 
         if (signal.aborted) {
-          return classifyAbortSignal(signal, 'Takip görevi iptal edildi.');
+          return classifyAbortSignal(signal, 'Follow task was cancelled.');
         }
 
-        // Takip sonrasi oyuncu ve bot durumlarini tekrar dogrula.
+        // Re-verify player and bot state after following.
         const finalPlayer = this.world.getAuthorizedPlayerState();
         const finalBot = this.world.getBotState();
 
         if (!finalPlayer || !finalPlayer.visible) {
           return {
             status: 'failed' as const,
-            message: 'Takip sonunda yetkili oyuncu görünür değil.',
+            message: 'Authorized player is not visible at the end of following.',
           };
         }
 
         if (finalBot.world_id !== finalPlayer.world_id || finalBot.dimension !== finalPlayer.dimension) {
           return {
             status: 'failed' as const,
-            message: 'Takip sonunda dünya veya boyut uyuşmazlığı tespit edildi.',
+            message: 'World or dimension mismatch detected at the end of following.',
           };
         }
 
-        // Oyuncu ile aradaki son mesafeyi hesapla ve izinli aralikta oldugunu teyit et.
+        // Compute the final distance to the player and confirm it is within the allowed range.
         const distance = euclideanDistance3D(finalBot.position, finalPlayer.position);
         if (distance > this.followDistanceBlocks) {
           return {
             status: 'failed' as const,
-            message: `Bot yetkili oyuncuya izinli mesafede değil (${distance.toFixed(2)} > ${this.followDistanceBlocks}).`,
+            message: `Bot is not within the allowed distance of the authorized player (${distance.toFixed(2)} > ${this.followDistanceBlocks}).`,
           };
         }
 
         return {
           status: 'verified_success' as const,
-          message: `Yetkili oyuncu (${finalPlayer.username}) ${distance.toFixed(2)} blok mesafede takip ediliyor.`,
+          message: `Following authorized player (${finalPlayer.username}) at ${distance.toFixed(2)} blocks.`,
         };
       } finally {
-        // Hareket bittiginde temizlik yap.
+        // Clean up when movement ends.
         await this.stop();
       }
     }, context);
@@ -158,17 +158,17 @@ export class FollowPlayerSkill implements SkillExecutor {
     return outcome.ok ? outcome.value : outcome.result;
   }
 
-  // Pathfinder hedefini ve hareket durumlarini sifirlar.
+  // Resets the pathfinder goal and movement states.
   async stop(): Promise<void> {
     try {
       this.world.clearPathfinderGoal();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
     try {
       this.world.clearControlStates();
     } catch {
-      // Temizlik hatasi yutulur.
+      // Cleanup errors are swallowed.
     }
   }
 }

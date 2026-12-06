@@ -1,27 +1,24 @@
 // =============================================================================
 // features.ts
 // -----------------------------------------------------------------------------
-// Bu modul, hafiza adaylarinin ozelliklerinden baglam anahtari uretir ve
-// metinde dogrudan onay (direct approval) ifadesi arar.
-// Girisler: metin (string) ve aday ozellikleri (CandidateFeatures).
-// Ciktilar: dogrudan onay var/yok (boolean) ve ayrik baglam anahtari (string).
-// Projedeki rolu: sabit politikaya ve tablosal bandite ortak bir ozellik ve
-// baglam gosterimi saglamak.
+// This module builds a context key from memory candidate features and
+// searches text for direct approval phrases.
+// Inputs: text (string) and candidate features (CandidateFeatures).
+// Outputs: whether direct approval is present (boolean) and a discrete context key (string).
+// Role in the project: provide a shared feature and context representation
+// for the fixed policy and the tabular bandit.
 // =============================================================================
 
+import { DIRECT_APPROVAL_PHRASES as SHARED_DIRECT_APPROVAL_PHRASES } from '../domain/types.js';
 import type { CandidateFeatures } from '../domain/types.js';
 
-// Dogrudan onay sayilan Turkce ifadeler; bunlar oyuncunun acik onayidir.
-export const DIRECT_APPROVAL_PHRASES: readonly string[] = [
-  'bunu hatırla',
-  'burayı hatırla',
-  'burası önemli',
-  'hafızana kaydet',
-];
+// Direct approval phrases come from the shared source in domain/types.ts;
+// the candidate extractor and the learning module use the same list.
+export const DIRECT_APPROVAL_PHRASES: readonly string[] = SHARED_DIRECT_APPROVAL_PHRASES;
 
-// Kucuk harfe cevirip bosluklari kirptiktan sonra ifade icerigini arar.
+// Searches for the phrase after lowercasing and trimming whitespace.
 /**
- * Metin icinde dogrudan onay (direct approval) ifadesi olup olmadigini kontrol eder.
+ * Checks whether the text contains a direct approval phrase.
  */
 export function isDirectApproval(
   text: string,
@@ -31,10 +28,10 @@ export function isDirectApproval(
   return customPhrases.some((phrase) => normalized.includes(phrase.toLowerCase()));
 }
 
-// Ozellikleri ':' ile birlestirerek kararli bir baglam anahtari uretir.
+// Builds a stable context key by joining the features with ':'.
 /**
- * Aday ozelliklerinden ayrik (discrete) bir baglam anahtari cikarir.
- * Tabular bandit bu anahtari Q tablosunda indis olarak kullanir.
+ * Extracts a discrete context key from candidate features.
+ * The tabular bandit uses this key as an index into the Q table.
  */
 export function extractContextKey(features: CandidateFeatures): string {
   const type = features.candidate_type;

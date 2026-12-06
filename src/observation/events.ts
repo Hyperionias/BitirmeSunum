@@ -1,16 +1,16 @@
 /**
- * Olay (event) sablonlari.
+ * Event templates.
  *
- * Bu modul gozlem, konusma, onay ve durum degisimi olaylarinin tek ve tutarli
- * bir temsille kaydedilmesi icin kullanilan MemoryEvent arayuzunu tanimlar.
+ * This module defines the MemoryEvent interface used to record observation, conversation,
+ * confirmation and state-change events in a single consistent representation.
  *
- * Girdi: yok (yalnizca tip tanimlari icerir).
- * Cikti: MemoryEvent arayuzu (dogrulanabilir hafiza olay kaydinin yapisi).
- * Projedeki rolu: gozlem ve hafiza katmanlari arasindaki ortak olay sablonudur.
+ * Input: none (contains only type definitions).
+ * Output: MemoryEvent interface (structure of a verifiable memory event record).
+ * Role in the project: the shared event template between the observation and memory layers.
  */
 import type { EntityId, EventId, Position, RelationId } from '../domain/types.js';
 
-// Dogrulanabilir tek bir hafiza olayinin alanlarini tanimlar.
+// Defines the fields of a single verifiable memory event.
 export interface MemoryEvent {
   readonly schema_version: '1.0';
   readonly event_id: EventId;
@@ -21,7 +21,7 @@ export interface MemoryEvent {
   readonly observed_at: string; // ISO 8601
   readonly position: Position | null;
   readonly summary: string;
-  // Olayi destekleyen kanit bilgileri; gorunurluk ve mesafe gibi gozlem ayrintilari.
+  // Evidence supporting the event; observation details such as visibility and distance.
   readonly evidence: {
     readonly block_type?: string | undefined;
     readonly line_of_sight: boolean;
@@ -29,6 +29,6 @@ export interface MemoryEvent {
     readonly target_entity_id?: EntityId | undefined;
     readonly target_relation_id?: RelationId | undefined;
   };
-  // Bu olayin yerini aldigi onceki olay kimligi; yoksa null.
+  // ID of the previous event this one supersedes; null if none.
   readonly supersedes: EventId | null;
 }

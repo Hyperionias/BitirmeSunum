@@ -1,22 +1,22 @@
 /**
- * M1 vektor benzerligi ile hafiza getirme.
+ * M1 memory retrieval via vector similarity.
  *
- * Bu modul, dogrulanmis varliklarin gomme (embedding) vektorleri ile sorgu
- * vektoru arasindaki kosinus benzerligini hesaplar; varliklari benzerlige
- * gore siralayip 700 token butcesine gore paketler.
+ * This module computes cosine similarity between the embedding vectors of verified
+ * entities and the query vector; it ranks entities by similarity
+ * and packs them within the 700-token budget.
  *
- * Girdi: sorgu vektoru, varliklar ve varlik gomme haritasi.
- * Cikti: M1RetrievalResult (sirali varliklar, kanitlar, token ve metin).
- * Projedeki rolu: dogrulanmis kayitlari vektor benzerligiyle getiren yontemdir.
+ * Input: query vector, entities and entity embedding map.
+ * Output: M1RetrievalResult (ranked entities, evidence, tokens and text).
+ * Role in the project: the method that retrieves verified records by vector similarity.
  */
 import type { Entity, EventId } from '../../domain/types.js';
 import { DEFAULT_MEMORY_BUDGET_TOKENS, packWithinBudget } from './budget.js';
 
 /**
- * Iki vektor arasindaki kosinus benzerligini hesaplar; uyumsuzlukta 0 dondurur.
+ * Computes cosine similarity between two vectors; returns 0 on mismatch.
  */
 export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
-  // Boyutlar uyusmuyorsa veya bos ise benzerlik 0 kabul edilir.
+  // Similarity is 0 if dimensions mismatch or vectors are empty.
   if (a.length !== b.length || a.length === 0) return 0;
   let dot = 0;
   let normA = 0;
@@ -28,13 +28,13 @@ export function cosineSimilarity(a: Float32Array, b: Float32Array): number {
     normA += valA * valA;
     normB += valB * valB;
   }
-  // Paydada normlarin carpiminin karekoku; sifir ise 0 dondurur.
+  // Denominator is the square root of the product of norms; returns 0 if zero.
   const denominator = Math.sqrt(normA) * Math.sqrt(normB);
   return denominator === 0 ? 0 : dot / denominator;
 }
 
 /**
- * Benzerlik skoru ile birlikte bir varligi tasir.
+ * Carries an entity together with its similarity score.
  */
 export interface ScoredEntity {
   readonly entity: Entity;
@@ -42,7 +42,7 @@ export interface ScoredEntity {
 }
 
 /**
- * M1 getirmesinin sonucu: sirali varliklar, kanit kimlikleri, token ve metin.
+ * M1 retrieval result: ranked entities, evidence IDs, tokens and text.
  */
 export interface M1RetrievalResult {
   readonly retrievedEntities: readonly Entity[];
@@ -53,43 +53,51 @@ export interface M1RetrievalResult {
 }
 
 /**
- * Bir varligi tek satirlik, modele verilecek metne cevirir.
+ * Converts an entity to a single line of text for the model, including its entity_id,
+ * temporal status, and timestamp so the model can cite target_entity_id and handle S3 updates.
  */
 export function formatEntitySummary(entity: Entity): string {
-  const posStr = entity.position ? `(${entity.position.x}, ${entity.position.y}, ${entity.position.z})` : 'bilinmiyor';
-  return `[${entity.type.toUpperCase()}] ${entity.name} - Konum: ${posStr} [Dayanak: ${entity.evidence_ids.join(', ')}]`;
+  const posStr = entity.position ? `(${entity.position.x}, ${entity.position.y}, ${entity.position.z})` : 'unknown';
+  const statusStr = entity.status ?? 'active';
+  const timeStr = entity.updated_at ?? entity.observed_at;
+  return `[ID: ${entity.entity_id}] [${entity.type.toUpperCase()}] ${entity.name} - Position: ${posStr} - Status: ${statusStr} - Observed: ${timeStr} [Evidence: ${entity.evidence_ids.join(', ')}]`;
 }
 
 /**
- * M1 vektor aramasi: Dogrulanmis varliklarin gomme vektorleri ile sorgu benzerligini hesaplar,
- * en yuksek benzerlige gore siralar ve 700 token butcesine gore paketler.
+ * M1 vector search: computes query similarity against verified entity embeddings,
+ * ranks by highest similarity and packs within the 700-token budget.
  */
 export function retrieveM1Entities(
   queryEmbedding: Float32Array,
   entities: readonly Entity[],
   entityEmbeddings: ReadonlyMap<string, Float32Array>,
   budgetTokens: number = DEFAULT_MEMORY_BUDGET_TOKENS,
+  minSimilarity: number = -Infinity,
 ): M1RetrievalResult {
   const scored: ScoredEntity[] = [];
 
-  // Her varlik icin gomme varsa kosinus benzerligi, yoksa 0 skor hesaplar.
+  // Computes cosine similarity for each entity with an embedding, otherwise score 0.
   for (const entity of entities) {
     const emb = entityEmbeddings.get(entity.entity_id);
     const sim = emb ? cosineSimilarity(queryEmbedding, emb) : 0;
     scored.push({ entity, similarity: sim });
   }
 
-  // Benzerlige gore azalan siralama
+  // Sort by descending similarity
   scored.sort((a, b) => b.similarity - a.similarity);
 
-  // Sirali adaylari token butcesine sigdiracak sekilde paketler.
+  const eligible = minSimilarity > -Infinity
+    ? scored.filter((item) => item.similarity >= minSimilarity)
+    : scored;
+
+  // Packs ranked candidates to fit the token budget.
   const packResult = packWithinBudget(
-    scored,
+    eligible,
     item => formatEntitySummary(item.entity),
     budgetTokens,
   );
 
-  // Pakete giren varliklarin dayanak olay kimliklerini tekille toplar.
+  // Collects unique evidence event IDs of the packed entities.
   const retrieved = packResult.items.map(i => i.entity);
   const evidenceIds: EventId[] = [];
   for (const ent of retrieved) {
@@ -100,10 +108,10 @@ export function retrieveM1Entities(
     }
   }
 
-  // Getirilen varliklar icin okunabilir bir metin istemi olusturur.
+  // Builds a readable text prompt for the retrieved entities.
   const formattedPrompt = retrieved.length > 0
     ? retrieved.map(formatEntitySummary).join('\n')
-    : 'İlgili hafıza kaydı bulunamadı.';
+    : 'No relevant memory records found.';
 
   return {
     retrievedEntities: retrieved,

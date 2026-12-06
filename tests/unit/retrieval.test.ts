@@ -1,11 +1,11 @@
 /**
- * retrieval.test.ts - M0, M1 ve M2 hafiza getirme mekanizmalari birim testleri.
+ * retrieval.test.ts - M0, M1 and M2 memory retrieval unit tests.
  *
- * Bu dosya src/memory/retrieval/ altindaki getirme yontemlerini test eder:
- *   - budget.ts (packWithinBudget): Token butcesi sinirlandirmasi (varsayilan 700 token).
- *   - m0.ts (buildM0RetrievalContext): Yalnizca bot durumu ve son iletileri iceren sifir hafiza modu.
- *   - m1-vector.ts (retrieveM1Entities): Vektor benzerligiyle dogrulanmis varlik arama.
- *   - m2-graph.ts (retrieveM2Graph): Vektor tohumlarindan baslayip 2 adim iliski tarayan kanitli graf arama.
+ * This file tests the retrieval methods under src/memory/retrieval/:
+ *   - budget.ts (packWithinBudget): token budget limiting (default 700 tokens).
+ *   - m0.ts (buildM0RetrievalContext): zero-memory mode with only bot state and recent messages.
+ *   - m1-vector.ts (retrieveM1Entities): verified entity search by vector similarity.
+ *   - m2-graph.ts (retrieveM2Graph): evidence-backed graph search scanning 2 relation hops from vector seeds.
  */
 
 import { describe, it } from 'node:test';
@@ -18,11 +18,11 @@ import { retrieveM2Graph } from '../../src/memory/retrieval/m2-graph.js';
 import { GraphStore } from '../../src/memory/graph/graph-store.js';
 
 describe('Retrieval Tests (M0, M1, M2)', () => {
-  // Testler icin ornek varliklar ve iliskiler.
+  // Sample entities and relations for the tests.
   const e1: Entity = {
     entity_id: 'ent_oak',
     type: 'resource',
-    name: 'Meşe Korusu',
+    name: 'Oak Grove',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 10, y: 64, z: 10 },
@@ -34,7 +34,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   const e2: Entity = {
     entity_id: 'ent_chest',
     type: 'chest',
-    name: 'Odun Sandığı',
+    name: 'Wood Chest',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 15, y: 64, z: 10 },
@@ -55,9 +55,9 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   };
 
   describe('Budget Packer', () => {
-    // Belirlenen token butcesini asan ogelerin sinirda kesildigini dogrular.
-    it('700 token sınırını aşan kayıtları sınırda keser', () => {
-      const items = Array.from({ length: 50 }, (_, i) => `Bu çok uzun bir kayıt metnidir ve bütçeyi doldurmalıdır. Kayıt #${i}`);
+    // Verifies that items exceeding the token budget are cut at the limit.
+    it('cuts records exceeding the 700-token limit at the boundary', () => {
+      const items = Array.from({ length: 50 }, (_, i) => `This is a very long record text and it should fill the budget. Record #${i}`);
       const packed = packWithinBudget(items, x => x, 100);
 
       assert.ok(packed.totalTokens <= 100);
@@ -67,21 +67,21 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   });
 
   describe('M0 Retriever', () => {
-    // M0 modunda kalici kayitlarin getirilmedigini, yalnizca durum ve iletilerin dondugunu test eder.
-    it('kalıcı kayıt okumaz, yalnızca bot durumu ve son konuşma mesajlarını döner', () => {
+    // Tests that M0 retrieves no persistent records, only state and messages.
+    it('reads no persistent records, returns only bot state and recent conversation messages', () => {
       const botState = { world_id: 'w1', dimension: 'overworld', position: { x: 0, y: 64, z: 0 } };
-      const messages = ['Merhaba bot', 'Odun toplayalım'];
+      const messages = ['Hello bot', 'Let us collect wood'];
       const ctx = buildM0RetrievalContext(botState, messages);
 
       assert.deepEqual(ctx.recentMessages, messages);
-      assert.ok(ctx.formattedRecentPrompt.includes('Odun toplayalım'));
+      assert.ok(ctx.formattedRecentPrompt.includes('Let us collect wood'));
     });
   });
 
   describe('M1 Vector Retriever', () => {
-    // Vektor benzerligine gore en yuksek skorlu varliklarin sirayla getirildigini dogrular.
-    it('vektör benzerliğine göre sıralar ve kanıt kimliklerini korur', () => {
-      // e1 sorgu vektorune cok benzer (ayni yon), e2 ise diktir.
+    // Verifies that the highest-scoring entities by vector similarity are returned in order.
+    it('sorts by vector similarity and preserves evidence ids', () => {
+      // e1 is very similar to the query vector (same direction), e2 is orthogonal.
       const queryEmb = new Float32Array([1, 0, 0]);
       const emb1 = new Float32Array([0.9, 0.1, 0]);
       const emb2 = new Float32Array([0.1, 0.9, 0]);
@@ -93,7 +93,7 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
 
       const result = retrieveM1Entities(queryEmb, [e2, e1], embeddings, 700);
 
-      // e1 daha yuksek benzerlikte oldugu icin ilk sirada yer almalidir.
+      // e1 must come first because it has higher similarity.
       assert.equal(result.retrievedEntities[0]?.entity_id, 'ent_oak');
       assert.ok(result.evidenceIds.includes('evt_1'));
       assert.ok(result.totalTokens <= 700);
@@ -101,11 +101,11 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
   });
 
   describe('M2 Graph Retriever', () => {
-    // M1 tohum varligindan baslayip graf uzerinden 2 adim komsularin ve kanitlarin getirildigini test eder.
-    it('M1 seed varlıklarından başlayarak 2 adım komşuları ve ilişkileri getirir', () => {
+    // Tests that 2-hop neighbors and evidence are retrieved over the graph starting from the M1 seed.
+    it('retrieves 2-hop neighbors and relations starting from M1 seed entities', () => {
       const queryEmb = new Float32Array([1, 0, 0]);
-      const emb1 = new Float32Array([1, 0, 0]); // e1 sorgu ile eslesir.
-      const emb2 = new Float32Array([0, 1, 0]); // e2 sorgu ile eslesmez ama e1'e baglidir.
+      const emb1 = new Float32Array([1, 0, 0]); // e1 matches the query.
+      const emb2 = new Float32Array([0, 1, 0]); // e2 does not match the query but is linked to e1.
 
       const embeddings = new Map<string, Float32Array>([
         ['ent_oak', emb1],
@@ -116,11 +116,11 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
 
       const result = retrieveM2Graph(queryEmb, graph, embeddings, 1, 2, 700);
 
-      // e1 seed varlik olarak secilmelidir.
+      // e1 must be chosen as the seed entity.
       assert.equal(result.seedEntities.length, 1);
       assert.equal(result.seedEntities[0]?.entity_id, 'ent_oak');
 
-      // Graf uzerinden e2 varligi ve r1 iliskisi taranmalidir.
+      // Entity e2 and relation r1 must be traversed over the graph.
       const graphEntityIds = result.graphEntities.map(e => e.entity_id);
       assert.ok(graphEntityIds.includes('ent_oak'));
       assert.ok(graphEntityIds.includes('ent_chest'));
@@ -128,13 +128,13 @@ describe('Retrieval Tests (M0, M1, M2)', () => {
       assert.equal(result.traversedRelations.length, 1);
       assert.equal(result.traversedRelations[0]?.relation_id, 'rel_1');
 
-      // Tum dayanak kanit kimlikleri eksiksiz toplanmalidir.
+      // All supporting evidence ids must be collected.
       assert.ok(result.evidenceIds.includes('evt_1'));
       assert.ok(result.evidenceIds.includes('evt_2'));
       assert.ok(result.evidenceIds.includes('evt_rel_1'));
 
       assert.ok(result.totalTokens <= 700);
-      assert.ok(result.formattedPrompt.includes('KANITLI GRAF İLİŞKİLERİ'));
+      assert.ok(result.formattedPrompt.includes('EVIDENCE-BACKED GRAPH RELATIONS'));
     });
   });
 });

@@ -1,45 +1,53 @@
-// Atomik JSON yazma ve guvenli JSON okuma yardimcilari.
-// Girdi: dosya yolu (filePath) ve serilestirilecek veri (data).
-// Cikti: writeAtomicJson veriyi atomik bicimde yazar; readJsonFile veriyi okur
-//        ve dosya yoksa istege bagli varsayilan degeri dondurur.
-// Rol: entities.json ve relations.json gibi dogrulanmis guncel gorunumlerin
-//      yarim yazilmadan bozulmasini onler.
+// Atomic JSON write and safe JSON read helpers.
+// Input: file path (filePath) and data to serialize (data).
+// Output: writeAtomicJson writes data atomically; readJsonFile reads data
+//        and returns an optional default value if the file is missing.
+// Role: prevents verified current views such as entities.json and relations.json
+//      from being corrupted by partial writes.
 
-import { mkdir, readFile, rename, writeFile } from 'node:fs/promises';
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, rename, unlink, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 
 /**
- * Atomik JSON yazimi: Once gecici bir .tmp dosyasina yazar,
- * ardindan isletim sistemi duzeyinde atomik `rename` ile hedef dosyanin uzerine tasir.
+ * Atomic JSON write: first writes to a temporary .tmp file,
+ * then moves it over the target with an OS-level atomic `rename`.
  */
 export async function writeAtomicJson<T>(filePath: string, data: T): Promise<void> {
-  // Hedef dizin yoksa once olustur.
+  // Create the target directory first if missing.
   await mkdir(dirname(filePath), { recursive: true });
-  // Ayni anda calisan surecler icin benzersiz bir gecici dosya adi uret.
-  const tempPath = `${filePath}.${process.pid}.${Date.now()}.tmp`;
-  // Veriyi okunabilir bicimde (2 bosluk girintisiyle) serilestir.
+  // Generate a unique temp file name for concurrently running processes.
+  // A random suffix is added for concurrent writes within the same millisecond.
+  const tempPath = `${filePath}.${process.pid}.${Date.now()}.${randomUUID().slice(0, 8)}.tmp`;
+  // Serialize the data readably (2-space indentation).
   const content = JSON.stringify(data, null, 2) + '\n';
-  await writeFile(tempPath, content, 'utf-8');
-  // Gecici dosyayi hedefin uzerine atomik olarak tasi.
-  await rename(tempPath, filePath);
+  try {
+    await writeFile(tempPath, content, 'utf-8');
+    // Atomically move the temp file over the target.
+    await rename(tempPath, filePath);
+  } catch (err: unknown) {
+    // If write/move fails, no orphaned .tmp file is left behind.
+    await unlink(tempPath).catch(() => undefined);
+    throw err;
+  }
 }
 
 /**
- * JSON dosyasini guvenli sekilde okur; dosya yoksa varsayilan degeri doner.
+ * Safely reads a JSON file; returns the default value if the file is missing.
  */
 export async function readJsonFile<T>(filePath: string, defaultValue?: T): Promise<T> {
   try {
-    // Dosyayi oku ve JSON olarak ayristir.
+    // Read the file and parse it as JSON.
     const raw = await readFile(filePath, 'utf-8');
     return JSON.parse(raw) as T;
   } catch (err: unknown) {
-    // Dosya bulunamadiysa ve varsayilan deger verildiyse onu dondur.
+    // If the file is not found and a default was given, return it.
     if (typeof err === 'object' && err !== null && 'code' in err && (err as { code: string }).code === 'ENOENT') {
       if (defaultValue !== undefined) {
         return defaultValue;
       }
     }
-    // Varsayilan deger yoksa ya da baska bir hataysa yukari firlat.
+    // If there is no default or it is another error, rethrow.
     throw err;
   }
 }

@@ -1,12 +1,12 @@
 /**
- * ollama-parsing.test.ts - Phase 1 & 2: Reproduce bug in chat response parsing.
+ * google-parsing.test.ts - Structured JSON parsing tests for Google AI Client.
  */
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
 import type { AppConfig } from '../../src/config/schema.js';
-import { createOllamaClient } from '../../src/llm/ollama-client.js';
+import { createGoogleAiClient } from '../../src/llm/google-client.js';
 
-describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
+describe('Google AI Client JSON Parsing', () => {
   const dummyConfig: AppConfig = {
     schema_version: '1.0',
     minecraft: {
@@ -17,10 +17,11 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
       version: null,
       auth: 'offline',
     },
-    ollama: {
-      base_url: 'http://localhost:11434',
-      chat_model: null,
-      embedding_model: null,
+    google_ai: {
+      api_key: 'test_key',
+      base_url: 'https://generativelanguage.googleapis.com/v1beta',
+      chat_model: 'gemini-2.5-flash',
+      embedding_model: 'gemini-embedding-2',
       request_timeout_ms: 1000,
     },
     observation: {
@@ -35,11 +36,10 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
     pretest_settings_frozen: false,
   };
 
-  it('should parse structured JSON response from LLM into action, evidence_ids and memory_decision', async () => {
-    // Mock global fetch to return structured JSON in content
+  it('should parse structured JSON response from Gemini API into action, evidence_ids and memory_decision', async () => {
     const originalFetch = globalThis.fetch;
     const structuredModelOutput = {
-      reply: 'Meşe ağacına gidiyorum.',
+      reply: 'Going to the oak tree.',
       evidence_ids: ['evt_test_1'],
       action: 'go_to',
       action_args: { target_entity_id: 'ent_oak_1' },
@@ -47,17 +47,22 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
         candidate_id: 'cand_123',
         decision: 'ask_confirmation',
         requires_confirmation: true,
-        reason: 'Yeni kaynak konumu',
+        reason: 'New resource location',
       },
     };
 
+    // Google Gemini API format: candidates[0].content.parts[0].text
     globalThis.fetch = async () => {
       return new Response(
         JSON.stringify({
-          choices: [
+          candidates: [
             {
-              message: {
-                content: JSON.stringify(structuredModelOutput),
+              content: {
+                parts: [
+                  {
+                    text: JSON.stringify(structuredModelOutput),
+                  },
+                ],
               },
             },
           ],
@@ -67,13 +72,12 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
     };
 
     try {
-      const client = createOllamaClient(dummyConfig);
-      const res = await client.chat('Gidelim');
+      const client = createGoogleAiClient(dummyConfig);
+      const res = await client.chat('Let us go');
 
-      // Assert that structured JSON is parsed, not kept as raw string with action: "none"
       assert.equal(res.action, 'go_to', 'Action should be parsed as go_to');
       assert.deepEqual(res.evidence_ids, ['evt_test_1'], 'Evidence IDs should be preserved');
-      assert.equal(res.reply, 'Meşe ağacına gidiyorum.', 'Reply text should be extracted');
+      assert.equal(res.reply, 'Going to the oak tree.', 'Reply text should be extracted');
       assert.equal(res.action_args.target_entity_id, 'ent_oak_1');
       assert.equal(res.memory_decision.decision, 'ask_confirmation');
     } finally {
@@ -81,10 +85,10 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
     }
   });
 
-  it('should handle markdown fenced JSON blocks: ```json ... ```', async () => {
+  it('should handle markdown fenced JSON blocks from Gemini: ```json ... ```', async () => {
     const originalFetch = globalThis.fetch;
     const structuredModelOutput = {
-      reply: 'Anlaşıldı, odun topluyorum.',
+      reply: 'Understood, collecting wood.',
       evidence_ids: ['evt_test_2'],
       action: 'collect_oak',
       action_args: { count: 3 },
@@ -99,10 +103,14 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
     globalThis.fetch = async () => {
       return new Response(
         JSON.stringify({
-          choices: [
+          candidates: [
             {
-              message: {
-                content: '```json\n' + JSON.stringify(structuredModelOutput) + '\n```',
+              content: {
+                parts: [
+                  {
+                    text: '```json\n' + JSON.stringify(structuredModelOutput) + '\n```',
+                  },
+                ],
               },
             },
           ],
@@ -112,12 +120,12 @@ describe('Bug Reproduction: Ollama Client JSON Parsing', () => {
     };
 
     try {
-      const client = createOllamaClient(dummyConfig);
+      const client = createGoogleAiClient(dummyConfig);
       const res = await client.chat('3 odun topla');
 
       assert.equal(res.action, 'collect_oak');
       assert.equal(res.action_args.count, 3);
-      assert.equal(res.reply, 'Anlaşıldı, odun topluyorum.');
+      assert.equal(res.reply, 'Understood, collecting wood.');
     } finally {
       globalThis.fetch = originalFetch;
     }

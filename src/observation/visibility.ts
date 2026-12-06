@@ -1,28 +1,28 @@
 /**
- * Gorunurluk (visibility) yardimcilari.
+ * Visibility helpers.
  *
- * Bu modul botun bir hedefi gorup goremedigini mesafe ve goruntu hatti
- * kurallariyla denetler. Gozlem katmani yalnizca bu kontrolu gecen veriyi
- * hafizaya alir.
+ * This module checks whether the bot can see a target using distance and line-of-sight
+ * rules. The observation layer only stores data that passes this check
+ * in memory.
  *
- * Girdi: bot ve hedef konumlari, azami mesafe, goruntu hatti bilgisi.
- * Cikti: VisibilityCheckResult (visible, distance, reason).
- * Projedeki rolu: duvar arkasindaki veya cok uzak bloklarin hafizaya
- * sizmasini engelleyen guvenlik katmanidir.
+ * Input: bot and target positions, max distance, line-of-sight info.
+ * Output: VisibilityCheckResult (visible, distance, reason).
+ * Role in the project: safety layer that prevents blocks behind walls or too far away
+ * from leaking into memory.
  */
 import type { Position } from '../domain/types.js';
 
-// Botun bir blogu gozlemleyebilecegi azami mesafe (blok cinsinden).
+// Maximum distance (in blocks) at which the bot can observe a block.
 export const DEFAULT_MAX_OBSERVATION_DISTANCE_BLOCKS = 16;
 
-// Gorunurluk kontrolunun sonucunu tasiyan arayuz.
+// Interface carrying the result of a visibility check.
 export interface VisibilityCheckResult {
   readonly visible: boolean;
   readonly distance: number;
   readonly reason?: string | undefined;
 }
 
-// Iki konum arasindaki uc boyutlu Oklid mesafesini hesaplar.
+// Computes the 3D Euclidean distance between two positions.
 export function euclideanDistance3D(a: Position, b: Position): number {
   const dx = a.x - b.x;
   const dy = a.y - b.y;
@@ -30,35 +30,35 @@ export function euclideanDistance3D(a: Position, b: Position): number {
   return Math.sqrt(dx * dx + dy * dy + dz * dz);
 }
 
-// Hedefin gorunur olup olmadigini mesafe ve goruntu hatti kurallariyla denetler.
+// Checks whether the target is visible using distance and line-of-sight rules.
 export function isTargetVisible(
   botPosition: Position,
   targetPosition: Position,
   maxDistanceBlocks: number = DEFAULT_MAX_OBSERVATION_DISTANCE_BLOCKS,
   hasLineOfSight: boolean = true,
 ): VisibilityCheckResult {
-  // Once bot ile hedef arasindaki mesafeyi hesaplar.
+  // First computes the distance between the bot and the target.
   const distance = euclideanDistance3D(botPosition, targetPosition);
 
-  // Mesafe siniri asildiysa hedef gorunmez sayilir.
+  // If the distance limit is exceeded, the target is considered invisible.
   if (distance > maxDistanceBlocks) {
     return {
       visible: false,
       distance,
-      reason: `Mesafe sınırı aşıldı: ${distance.toFixed(1)} > ${maxDistanceBlocks} blok`,
+      reason: `Distance limit exceeded: ${distance.toFixed(1)} > ${maxDistanceBlocks} blocks`,
     };
   }
 
-  // Goruntu hatti engelliyse hedef gorunmez sayilir.
+  // If line of sight is blocked, the target is considered invisible.
   if (!hasLineOfSight) {
     return {
       visible: false,
       distance,
-      reason: 'Görüş hattı engellendi (duvar arkası veya opak blok var).',
+      reason: 'Line of sight blocked (behind a wall or an opaque block).',
     };
   }
 
-  // Her iki denetim de gectiyse hedef gorunur sayilir.
+  // If both checks pass, the target is considered visible.
   return {
     visible: true,
     distance,

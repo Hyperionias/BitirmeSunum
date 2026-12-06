@@ -6,7 +6,7 @@ Planlanan akış: Mineflayer → görünür gözlem / yetkili oyuncu konuşması
 
 `src/conversation` son altı mesaj ile bekleyen onayları yönetecek. `src/memory` ortak çıkarım, varlık eşleme, tekrar birleştirme ve geçersizleştirme kurallarını uygulayacak. Gerçek oyuncunun açık hatırlama komutu doğrudan onay sayılacak; öğrenme politikasının yalnızca iki eylemi olacak. Reddedilen aday etkin hafızadan çıkarılacak; aday/geri bildirim günlükleri silinmeyecek.
 
-`src/llm` Ollama sohbet ve embedding çağrılarını, süre sınırını ve şema reddini sağlayacak. `response-schema.ts` yalnızca çıktı biçimini doğrular. Dayanak kimliklerinin getirilen kayıtlar içinde bulunması ve `direct_approve` kararının gerçek oyuncu ifadesinden kaynaklanması ayrıca denetlenecek. `go_to` ham model koordinatı yerine kayıt kimliği alır; kimlik varlığı, kalıcı konum onayı ve gerçek gitme isteği gelecekte yürütücü tarafından kontrol edilecek.
+`src/llm` Google Gemini API sohbet (`gemini-3.5-flash-lite`) ve embedding (`gemini-embedding-2`) çağrılarını, süre sınırını ve şema reddini sağlar; projede Ollama veya yerel LLM yoktur. `response-schema.ts` yalnızca çıktı biçimini doğrular. Dayanak kimliklerinin getirilen kayıtlar içinde bulunması ve `direct_approve` kararının gerçek oyuncu ifadesinden kaynaklanması ayrıca denetlenecek. `go_to` ham model koordinatı yerine kayıt kimliği alır; kimlik varlığı, kalıcı konum onayı ve gerçek gitme isteği gelecekte yürütücü tarafından kontrol edilecek.
 
 `src/skills` sadece `follow_player`, `go_to`, `collect_oak`, `deposit`, `stop` işlemlerini çalıştıracak. Her beceri süre sınırı, iptal ve oyun durumuyla sonuç kontrolü gerektirecek. `stop` hareketi ve bekleyen model isteğini iptal edecek. Graf yakınlığı güvenli rota sayılmayacak.
 

@@ -5,13 +5,14 @@
     "port": 25565,
     "bot_username": "MemoryCompanion",
     "player_username": null,
-    "version": null,
+    "version": "1.20.1",
     "auth": "offline"
   },
-  "ollama": {
-    "base_url": "http://127.0.0.1:11434",
-    "chat_model": null,
-    "embedding_model": null,
+  "google_ai": {
+    "api_key": null,
+    "base_url": "https://generativelanguage.googleapis.com/v1beta",
+    "chat_model": "gemini-3.5-flash-lite",
+    "embedding_model": "gemini-embedding-2",
     "request_timeout_ms": 30000
   },
   "observation": { "max_distance_blocks": 16, "require_line_of_sight": true },

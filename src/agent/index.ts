@@ -1,8 +1,8 @@
 /**
- * index.ts - agent paketinin kamu arabirimi.
+ * index.ts - public interface of the agent package.
  *
- * Bu dosya yalnizca guard ve orchestrator modullerini yeniden disariya aktarir;
- * dis moduller dogrudan buradan iceri aktarim yapabilir.
+ * Re-exports only the guard and orchestrator modules; external modules
+ * can import directly from here.
  */
 
 export * from './guards.js';

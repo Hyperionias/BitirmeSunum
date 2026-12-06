@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Minecraft AI Companion - Thesis Telemetry & Graph Memory Dashboard</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg-dark: #0b0f17;
+      --card-bg: rgba(22, 29, 44, 0.78);
+      --card-border: rgba(255, 255, 255, 0.08);
+      --accent-green: #10b981;
+      --accent-blue: #38bdf8;
+      --accent-purple: #a855f7;
+      --accent-amber: #f59e0b;
+      --accent-red: #ef4444;
+      --text-main: #f1f5f9;
+      --text-muted: #94a3b8;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      background-color: var(--bg-dark);
+      background-image: radial-gradient(circle at 15% 15%, rgba(56, 189, 248, 0.06) 0%, transparent 40%),
+                        radial-gradient(circle at 85% 85%, rgba(168, 85, 247, 0.06) 0%, transparent 40%);
+      color: var(--text-main);
+      font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, sans-serif;
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      padding: 1rem 2rem;
+      border-bottom: 1px solid var(--card-border);
+      backdrop-filter: blur(12px);
+      background: rgba(11, 15, 23, 0.85);
+      position: sticky;
+      top: 0;
+      z-index: 50;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .brand { display: flex; align-items: center; gap: 0.85rem; }
+    .brand-icon {
+      width: 36px; height: 36px;
+      background: linear-gradient(135deg, #38bdf8, #818cf8);
+      border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      box-shadow: 0 4px 14px rgba(56, 189, 248, 0.3);
+      font-weight: 700; font-size: 1.1rem; color: #0b0f17;
+    }
+    .brand h1 { font-size: 1.15rem; font-weight: 700; letter-spacing: -0.02em; }
+    .brand span { font-size: 0.75rem; color: var(--accent-blue); text-transform: uppercase; letter-spacing: 0.08em; font-weight: 600; }
+
+    .status-badge {
+      display: flex; align-items: center; gap: 0.5rem;
+      background: rgba(255, 255, 255, 0.04);
+      padding: 0.45rem 0.9rem; border-radius: 9999px;
+      border: 1px solid var(--card-border); font-size: 0.85rem; font-weight: 500;
+    }
+    .status-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--accent-amber); box-shadow: 0 0 10px var(--accent-amber); }
+
+    main {
+      flex: 1; padding: 1.5rem 2rem; max-width: 1680px; width: 100%; margin: 0 auto;
+      display: flex; flex-direction: column; gap: 1.25rem;
+    }
+
+    .metrics-grid {
+      display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 1rem;
+    }
+    .metric-card, .panel-card {
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 14px; padding: 1rem 1.25rem;
+      backdrop-filter: blur(8px); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.22);
+    }
+    .metric-title { font-size: 0.72rem; color: var(--text-muted); text-transform: uppercase; letter-spacing: 0.05em; font-weight: 600; }
+    .metric-value { font-size: 1.25rem; font-weight: 700; margin-top: 0.25rem; display: flex; align-items: baseline; gap: 0.4rem; }
+    .metric-sub { font-size: 0.75rem; color: var(--text-muted); margin-top: 0.2rem; }
+
+    .viz-grid {
+      display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.25rem;
+    }
+    .viz-grid-bottom {
+      display: grid; grid-template-columns: 1.35fr 1fr; gap: 1.25rem;
+    }
+    @media (max-width: 1100px) {
+      .viz-grid, .viz-grid-bottom { grid-template-columns: 1fr; }
+    }
+
+    .panel-header {
+      display: flex; justify-content: space-between; align-items: center;
+      margin-bottom: 0.75rem; padding-bottom: 0.55rem; border-bottom: 1px solid rgba(255,255,255,0.06);
+    }
+    .panel-title { font-size: 0.95rem; font-weight: 700; display: flex; align-items: center; gap: 0.5rem; }
+    .panel-meta { font-size: 0.75rem; color: var(--text-muted); font-family: 'JetBrains Mono', monospace; }
+
+    .legend { display: flex; gap: 0.8rem; flex-wrap: wrap; font-size: 0.72rem; color: var(--text-muted); margin-bottom: 0.5rem; }
+    .legend-item { display: flex; align-items: center; gap: 0.35rem; }
+    .dot { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
+
+    #graph-svg {
+      width: 100%; height: 280px; background: rgba(7, 10, 16, 0.7);
+      border: 1px solid rgba(255,255,255,0.05); border-radius: 10px;
+    }
+
+    .radar-wrap { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; }
+    #los-canvas {
+      background: rgba(7, 10, 16, 0.85); border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 50%; width: 240px; height: 240px; flex-shrink: 0;
+    }
+    .radar-stats { flex: 1; min-width: 160px; display: flex; flex-direction: column; gap: 0.5rem; font-size: 0.82rem; }
+    .stat-pill {
+      padding: 0.45rem 0.7rem; border-radius: 8px; background: rgba(255,255,255,0.04);
+      border: 1px solid rgba(255,255,255,0.06); font-family: 'JetBrains Mono', monospace;
+    }
+
+    .brains-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.75rem; }
+    @media (max-width: 900px) { .brains-grid { grid-template-columns: 1fr; } }
+    .brain-col {
+      background: rgba(7, 10, 16, 0.65); border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 10px; padding: 0.75rem; display: flex; flex-direction: column; gap: 0.45rem;
+    }
+    .brain-col.active-brain { border-color: rgba(56, 189, 248, 0.45); box-shadow: 0 0 16px rgba(56, 189, 248, 0.12); }
+    .brain-head { display: flex; justify-content: space-between; font-size: 0.8rem; font-weight: 700; }
+    .budget-bar { height: 6px; background: rgba(255,255,255,0.08); border-radius: 999px; overflow: hidden; }
+    .budget-fill { height: 100%; background: linear-gradient(90deg, #38bdf8, #a855f7); transition: width 0.25s; }
+    .brain-preview {
+      font-family: 'JetBrains Mono', monospace; font-size: 0.72rem; line-height: 1.4;
+      color: #cbd5e1; max-height: 135px; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+    }
+
+    .bandit-list { display: flex; flex-direction: column; gap: 0.55rem; max-height: 215px; overflow-y: auto; }
+    .bandit-item {
+      background: rgba(7, 10, 16, 0.65); border: 1px solid rgba(255,255,255,0.06);
+      border-radius: 9px; padding: 0.6rem 0.75rem; font-size: 0.78rem;
+    }
+    .bandit-top { display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; margin-bottom: 0.35rem; }
+    .q-bars { display: grid; grid-template-columns: 1fr 1fr; gap: 0.5rem; font-family: 'JetBrains Mono', monospace; font-size: 0.7rem; }
+
+    .stream-container { display: flex; flex-direction: column; gap: 0.85rem; }
+    .stream-header { display: flex; justify-content: space-between; align-items: center; }
+    .stream-title { font-size: 1.05rem; font-weight: 600; display: flex; align-items: center; gap: 0.5rem; }
+    .logs-list { display: flex; flex-direction: column; gap: 0.9rem; }
+    .empty-state {
+      padding: 2.2rem 1rem; text-align: center; background: var(--card-bg);
+      border: 1px dashed var(--card-border); border-radius: 14px; color: var(--text-muted); font-size: 0.9rem;
+    }
+    .log-card {
+      background: var(--card-bg); border: 1px solid var(--card-border);
+      border-radius: 14px; padding: 1.1rem 1.3rem; display: flex; flex-direction: column; gap: 0.85rem;
+    }
+    .log-header { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid rgba(255,255,255,0.06); padding-bottom: 0.6rem; }
+    .log-meta { display: flex; align-items: center; gap: 0.65rem; font-size: 0.78rem; }
+    .tag { padding: 0.18rem 0.55rem; border-radius: 6px; font-size: 0.72rem; font-weight: 600; font-family: 'JetBrains Mono', monospace; }
+    .tag-model { background: rgba(168, 85, 247, 0.15); color: #d8b4fe; border: 1px solid rgba(168, 85, 247, 0.3); }
+    .tag-latency { background: rgba(16, 185, 129, 0.15); color: #6ee7b7; border: 1px solid rgba(16, 185, 129, 0.3); }
+    .tag-ask { background: rgba(56, 189, 248, 0.15); color: #7dd3fc; border: 1px solid rgba(56, 189, 248, 0.3); }
+    .tag-skip { background: rgba(245, 158, 11, 0.15); color: #fcd34d; border: 1px solid rgba(245, 158, 11, 0.3); }
+    .io-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
+    @media (max-width: 960px) { .io-grid { grid-template-columns: 1fr; } }
+    .io-box { background: rgba(7, 10, 16, 0.6); border: 1px solid rgba(255,255,255,0.05); border-radius: 10px; padding: 0.85rem; }
+    .bubble-player { background: rgba(56, 189, 248, 0.08); border-left: 3px solid var(--accent-blue); padding: 0.55rem 0.8rem; border-radius: 6px; margin-bottom: 0.45rem; font-size: 0.88rem; }
+    .bubble-bot { background: rgba(16, 185, 129, 0.08); border-left: 3px solid var(--accent-green); padding: 0.55rem 0.8rem; border-radius: 6px; margin-bottom: 0.45rem; font-size: 0.88rem; }
+    details summary { cursor: pointer; font-size: 0.74rem; color: var(--text-muted); padding: 0.35rem 0.5rem; background: rgba(255,255,255,0.03); border-radius: 6px; }
+    details pre { margin-top: 0.4rem; padding: 0.65rem; background: #04060a; border-radius: 8px; font-family: 'JetBrains Mono', monospace; font-size: 0.74rem; color: #cbd5e1; max-height: 220px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <header>
+    <div class="brand">
+      <div class="brand-icon">⚡</div>
+      <div>
+        <h1>Minecraft AI Companion</h1>
+        <span>Graph Memory &amp; Contextual Bandit Thesis Dashboard</span>
+      </div>
+    </div>
+    <div class="status-badge">
+      <div class="status-dot" id="status-dot"></div>
+      <span id="bot-status-text">Waiting for connection...</span>
+    </div>
+  </header>
+
+  <main>
+    <div class="metrics-grid">
+      <div class="metric-card">
+        <div class="metric-title">Player &amp; Bot</div>
+        <div class="metric-value">
+          <span id="player-name">-</span>
+          <span class="metric-sub">/ <span id="bot-name">MemoryCompanion</span></span>
+        </div>
+        <div class="metric-sub" id="runtime-mode">Mode: - | Policy: -</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">LLM &amp; Embeddings</div>
+        <div class="metric-value" style="color: var(--accent-purple);" id="model-name">gemini-3.5-flash-lite</div>
+        <div class="metric-sub">Google Gemini API (gemini-embedding-2)</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Active Memory Mode</div>
+        <div class="metric-value" style="color: var(--accent-blue);" id="memory-mode">M2</div>
+        <div class="metric-sub" id="graph-counts">0 entities | 0 relations</div>
+      </div>
+      <div class="metric-card">
+        <div class="metric-title">Bot Position &amp; Health</div>
+        <div class="metric-value" style="font-size: 1.1rem;" id="bot-pos">X: -, Y: -, Z: -</div>
+        <div class="metric-sub" id="bot-hp">Health: 20 ❤️ | Food: 20 🍗</div>
+      </div>
+    </div>
+
+    <!-- Top Visualization Row: Live Knowledge Graph + LoS Radar -->
+    <div class="viz-grid">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title">🕸️ Live Verified Knowledge Graph</div>
+          <div class="panel-meta" id="graph-meta">0 nodes / 0 edges</div>
+        </div>
+        <div class="legend">
+          <div class="legend-item"><span class="dot" style="background:#38bdf8"></span>Place</div>
+          <div class="legend-item"><span class="dot" style="background:#f59e0b"></span>Chest</div>
+          <div class="legend-item"><span class="dot" style="background:#10b981"></span>Resource</div>
+          <div class="legend-item"><span class="dot" style="background:#ef4444"></span>Depleted</div>
+          <div class="legend-item"><span class="dot" style="background:none;border:2px solid #38bdf8"></span>M1 Seed</div>
+          <div class="legend-item"><span class="dot" style="background:none;border:2px solid #a855f7"></span>M2 2-Hop</div>
+        </div>
+        <svg id="graph-svg" viewBox="0 0 640 280"></svg>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title">📡 2D Line-of-Sight (LoS) Safety Radar</div>
+          <div class="panel-meta" id="radar-meta">16m radius</div>
+        </div>
+        <div class="radar-wrap">
+          <canvas id="los-canvas" width="240" height="240"></canvas>
+          <div class="radar-stats">
+            <div class="stat-pill" style="color:#6ee7b7">● Visible (Passed LoS): <span id="los-vis-count">0</span></div>
+            <div class="stat-pill" style="color:#fca5a5">✕ Occluded (Blocked): <span id="los-hid-count">0</span></div>
+            <div class="stat-pill" style="color:#cbd5e1;font-size:0.74rem;" id="los-last-blocked">No wall-occluded blocks detected yet.</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Bottom Visualization Row: 3 Brains (M0/M1/M2) + Contextual Bandit Policy -->
+    <div class="viz-grid-bottom">
+      <div class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title">🧠 Same Query, 3 Brains (M0 vs M1 vs M2)</div>
+          <div class="panel-meta" id="brains-query">Waiting for query...</div>
+        </div>
+        <div class="brains-grid">
+          <div class="brain-col" id="brain-m0">
+            <div class="brain-head"><span>M0 (Short-Term)</span><span id="m0-tok">0 tok</span></div>
+            <div class="budget-bar"><div class="budget-fill" id="m0-bar" style="width:0%"></div></div>
+            <div class="brain-preview" id="m0-prev">Last 6 messages only.</div>
+          </div>
+          <div class="brain-col" id="brain-m1">
+            <div class="brain-head"><span>M1 (Vector RAG)</span><span id="m1-tok">0 / 700</span></div>
+            <div class="budget-bar"><div class="budget-fill" id="m1-bar" style="width:0%"></div></div>
+            <div class="brain-preview" id="m1-prev">No retrieval yet.</div>
+          </div>
+          <div class="brain-col" id="brain-m2">
+            <div class="brain-head"><span>M2 (2-Hop Graph)</span><span id="m2-tok">0 / 700</span></div>
+            <div class="budget-bar"><div class="budget-fill" id="m2-bar" style="width:0%"></div></div>
+            <div class="brain-preview" id="m2-prev">No retrieval yet.</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="panel-card">
+        <div class="panel-header">
+          <div class="panel-title">🎯 F0/F1 Memory Policy Decisions</div>
+          <div class="panel-meta" id="bandit-meta">0 decisions</div>
+        </div>
+        <div class="bandit-list" id="bandit-list">
+          <div class="empty-state" style="padding:1.2rem;">Candidate decisions (ask_confirmation vs skip_candidate) and Q-scores appear here live.</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Live LLM input/output stream -->
+    <div class="stream-container">
+      <div class="stream-header">
+        <div class="stream-title">💬 Live LLM Input &amp; Output Stream</div>
+        <div style="font-size: 0.8rem; color: var(--text-muted);" id="log-count">0 requests logged</div>
+      </div>
+      <div class="logs-list" id="logs-list">
+        <div class="empty-state" id="empty-state">
+          Send a chat message in Minecraft or stdin to inspect live Gemini prompts, evidence IDs, and responses...
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script>
+    const logsList = document.getElementById('logs-list');
+    const emptyState = document.getElementById('empty-state');
+    const logCountEl = document.getElementById('log-count');
+    const statusDot = document.getElementById('status-dot');
+    const statusText = document.getElementById('bot-status-text');
+
+    let totalLogs = 0;
+
+    function escapeHtml(text) {
+      if (!text) return '';
+      return String(text)
+        .replace(/&/g, '&amp;').replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#039;');
+    }
+
+    function updateStateUI(state) {
+      if (!state) return;
+      if (state.playerName) document.getElementById('player-name').innerText = state.playerName;
+      if (state.botName) document.getElementById('bot-name').innerText = state.botName;
+      if (state.chatModel) document.getElementById('model-name').innerText = state.chatModel;
+      if (state.memoryMode) document.getElementById('memory-mode').innerText = state.memoryMode;
+      document.getElementById('runtime-mode').innerText = `Mode: ${state.botMode || 'companion'} | Policy: ${state.policyMode || 'F1'}`;
+      if (state.entityCount !== undefined) {
+        document.getElementById('graph-counts').innerText = `${state.entityCount} entities | ${state.relationCount ?? 0} relations`;
+      }
+      if (state.botPosition) {
+        document.getElementById('bot-pos').innerText = `X: ${Math.round(state.botPosition.x)}, Y: ${Math.round(state.botPosition.y)}, Z: ${Math.round(state.botPosition.z)}`;
+      }
+      if (state.botHealth !== undefined && state.botFood !== undefined) {
+        document.getElementById('bot-hp').innerText = `Health: ${state.botHealth} ❤️ | Food: ${state.botFood} 🍗`;
+      }
+      if (state.botStatus === 'online') {
+        statusDot.style.background = '#10b981'; statusDot.style.boxShadow = '0 0 10px #10b981';
+        statusText.innerText = state.lastAction || 'Bot Online';
+      } else if (state.botStatus === 'connecting') {
+        statusDot.style.background = '#f59e0b'; statusDot.style.boxShadow = '0 0 10px #f59e0b';
+        statusText.innerText = 'Connecting...';
+      } else {
+        statusDot.style.background = '#ef4444'; statusDot.style.boxShadow = '0 0 10px #ef4444';
+        statusText.innerText = state.lastAction || 'Offline';
+      }
+    }
+
+    function renderGraph(graph) {
+      const svg = document.getElementById('graph-svg');
+      if (!graph) return;
+      const entities = graph.entities || [];
+      const relations = graph.relations || [];
+      const seedSet = new Set(graph.highlightedSeedIds || []);
+      const graphSet = new Set(graph.highlightedGraphIds || []);
+      const relSet = new Set(graph.highlightedRelationIds || []);
+      document.getElementById('graph-meta').innerText = `${entities.length} nodes / ${relations.length} edges`;
+
+      if (entities.length === 0) {
+        svg.innerHTML = '<text x="320" y="140" text-anchor="middle" fill="#64748b" font-size="13">No verified entities in memory yet.</text>';
+        return;
+      }
+
+      const W = 640, H = 280;
+      const cx = W / 2, cy = H / 2;
+      const posMap = new Map();
+      entities.forEach((ent, i) => {
+        const ring = i < 8 ? 1 : 2;
+        const idxInRing = ring === 1 ? i : i - 8;
+        const totalInRing = ring === 1 ? Math.min(8, entities.length) : Math.max(1, entities.length - 8);
+        const angle = (2 * Math.PI * idxInRing) / totalInRing - Math.PI / 2;
+        const rx = ring === 1 ? 155 : 265;
+        const ry = ring === 1 ? 85 : 118;
+        posMap.set(ent.entity_id, { x: cx + rx * Math.cos(angle), y: cy + ry * Math.sin(angle) });
+      });
+
+      const colorOf = (ent) => {
+        if (ent.status === 'depleted') return '#ef4444';
+        if (ent.type === 'chest') return '#f59e0b';
+        if (ent.type === 'resource') return '#10b981';
+        return '#38bdf8';
+      };
+
+      let out = '<defs><marker id="arr" markerWidth="6" markerHeight="6" refX="15" refY="3" orient="auto"><path d="M0,0 L6,3 L0,6 Z" fill="#64748b"/></marker></defs>';
+
+      for (const rel of relations) {
+        const p1 = posMap.get(rel.from_entity_id);
+        const p2 = posMap.get(rel.to_entity_id);
+        if (!p1 || !p2) continue;
+        const hi = relSet.has(rel.relation_id);
+        out += `<line x1="${p1.x.toFixed(1)}" y1="${p1.y.toFixed(1)}" x2="${p2.x.toFixed(1)}" y2="${p2.y.toFixed(1)}" stroke="${hi ? '#a855f7' : 'rgba(148,163,184,0.35)'}" stroke-width="${hi ? 2.5 : 1.2}" marker-end="url(#arr)"/>`;
+        const mx = (p1.x + p2.x) / 2, my = (p1.y + p2.y) / 2;
+        out += `<text x="${mx.toFixed(1)}" y="${(my - 3).toFixed(1)}" text-anchor="middle" fill="${hi ? '#e9d5ff' : '#64748b'}" font-size="9" font-family="JetBrains Mono">${escapeHtml(rel.type)}</text>`;
+      }
+
+      for (const ent of entities) {
+        const p = posMap.get(ent.entity_id);
+        if (!p) continue;
+        const isSeed = seedSet.has(ent.entity_id);
+        const isGraph = graphSet.has(ent.entity_id);
+        if (isSeed || isGraph) {
+          out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="15" fill="none" stroke="${isSeed ? '#38bdf8' : '#a855f7'}" stroke-width="2.2" stroke-dasharray="${isSeed ? 'none' : '3,2'}"/>`;
+        }
+        out += `<circle cx="${p.x.toFixed(1)}" cy="${p.y.toFixed(1)}" r="9" fill="${colorOf(ent)}" stroke="#0b0f17" stroke-width="2"/>`;
+        out += `<text x="${p.x.toFixed(1)}" y="${(p.y + 22).toFixed(1)}" text-anchor="middle" fill="#e2e8f0" font-size="10">${escapeHtml(ent.name.slice(0, 18))}</text>`;
+      }
+      svg.innerHTML = out;
+    }
+
+    function renderLosRadar(radar) {
+      const canvas = document.getElementById('los-canvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width, H = canvas.height, cx = W / 2, cy = H / 2;
+      ctx.clearRect(0, 0, W, H);
+      ctx.strokeStyle = 'rgba(148,163,184,0.22)';
+      ctx.lineWidth = 1;
+      [0.33, 0.66, 1].forEach((s) => {
+        ctx.beginPath(); ctx.arc(cx, cy, (W / 2 - 10) * s, 0, Math.PI * 2); ctx.stroke();
+      });
+      ctx.beginPath(); ctx.moveTo(cx, 8); ctx.lineTo(cx, H - 8); ctx.moveTo(8, cy); ctx.lineTo(W - 8, cy); ctx.stroke();
+
+      // Bot center dot
+      ctx.fillStyle = '#38bdf8';
+      ctx.beginPath(); ctx.arc(cx, cy, 4.5, 0, Math.PI * 2); ctx.fill();
+
+      if (!radar) return;
+      const maxD = radar.maxDistance || 16;
+      const scale = (W / 2 - 12) / maxD;
+      const vis = radar.visibleBlocks || [];
+      const hid = radar.hiddenBlocks || [];
+
+      document.getElementById('radar-meta').innerText = `${maxD}m LoS radius`;
+      document.getElementById('los-vis-count').innerText = vis.length;
+      document.getElementById('los-hid-count').innerText = hid.length;
+      document.getElementById('los-last-blocked').innerText = hid.length > 0
+        ? `Blocked examples: ${hid.slice(0, 4).map((b) => b.name).join(', ')}`
+        : 'No wall-occluded blocks detected in range.';
+
+      ctx.fillStyle = '#10b981';
+      for (const b of vis) {
+        const px = cx + (b.x - radar.botPos.x) * scale;
+        const py = cy + (b.z - radar.botPos.z) * scale;
+        ctx.beginPath(); ctx.arc(px, py, 3, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.strokeStyle = '#ef4444';
+      ctx.lineWidth = 1.6;
+      for (const b of hid) {
+        const px = cx + (b.x - radar.botPos.x) * scale;
+        const py = cy + (b.z - radar.botPos.z) * scale;
+        ctx.beginPath(); ctx.moveTo(px - 3, py - 3); ctx.lineTo(px + 3, py + 3);
+        ctx.moveTo(px + 3, py - 3); ctx.lineTo(px - 3, py + 3); ctx.stroke();
+      }
+    }
+
+    function renderRetrievalComparison(comp) {
+      if (!comp) return;
+      document.getElementById('brains-query').innerText = `Query: "${comp.query.slice(0, 40)}"`;
+      ['M0', 'M1', 'M2'].forEach((m) => {
+        document.getElementById(`brain-${m.toLowerCase()}`).classList.toggle('active-brain', comp.activeMode === m);
+      });
+      const b = comp.budgetTokens || 700;
+      document.getElementById('m0-tok').innerText = `${comp.m0.tokens} tok`;
+      document.getElementById('m0-bar').style.width = `${Math.min(100, (comp.m0.tokens / b) * 100)}%`;
+      document.getElementById('m0-prev').innerText = comp.m0.preview;
+
+      document.getElementById('m1-tok').innerText = `${comp.m1.tokens} / ${b} (${comp.m1.entityCount} ent)`;
+      document.getElementById('m1-bar').style.width = `${Math.min(100, (comp.m1.tokens / b) * 100)}%`;
+      document.getElementById('m1-prev').innerText = comp.m1.preview;
+
+      document.getElementById('m2-tok').innerText = `${comp.m2.tokens} / ${b} (${comp.m2.entityCount}e/${comp.m2.relationCount}r)`;
+      document.getElementById('m2-bar').style.width = `${Math.min(100, (comp.m2.tokens / b) * 100)}%`;
+      document.getElementById('m2-prev').innerText = comp.m2.preview;
+    }
+
+    function renderBanditDecision(entry, prepend = true) {
+      const list = document.getElementById('bandit-list');
+      if (list.querySelector('.empty-state')) list.innerHTML = '';
+      const el = document.createElement('div');
+      el.className = 'bandit-item';
+      const isAsk = entry.action === 'ask_confirmation';
+      el.innerHTML = `
+        <div class="bandit-top">
+          <span><strong>${escapeHtml(entry.candidateType)}</strong>: "${escapeHtml(entry.candidateSummary.slice(0, 42))}"</span>
+          <span class="tag ${isAsk ? 'tag-ask' : 'tag-skip'}">${escapeHtml(entry.action)}</span>
+        </div>
+        <div class="q-bars">
+          <div>Q(ask): <strong>${Number(entry.qAsk).toFixed(3)}</strong></div>
+          <div>Q(skip): <strong>${Number(entry.qSkip).toFixed(3)}</strong> | ${escapeHtml(entry.algorithm)}</div>
+        </div>
+      `;
+      if (prepend && list.firstChild) list.insertBefore(el, list.firstChild);
+      else list.appendChild(el);
+      document.getElementById('bandit-meta').innerText = `${list.children.length} decisions`;
+    }
+
+    function renderLogCard(log, prepend = false) {
+      if (emptyState) emptyState.style.display = 'none';
+      const card = document.createElement('div');
+      card.className = 'log-card';
+      card.id = log.id;
+      card.innerHTML = `
+        <div class="log-header">
+          <div class="log-meta">
+            <span class="tag">${log.timestamp}</span>
+            <span class="tag tag-model">${escapeHtml(log.model)}</span>
+            <span class="tag tag-latency">⏱️ ${log.latencyMs} ms</span>
+          </div>
+          <span style="font-size: 0.75rem; color: ${log.status === 'success' ? '#10b981' : '#ef4444'}; font-weight: 600;">
+            ${log.status === 'success' ? '✓ SUCCESS' : '✗ ERROR'}
+          </span>
+        </div>
+        <div class="io-grid">
+          <div class="io-box">
+            <div class="bubble-player"><strong>Player:</strong> ${escapeHtml(log.playerMessage)}</div>
+            <details>
+              <summary>🔍 Full Prompt &amp; Context</summary>
+              <pre><code>${escapeHtml(log.systemPrompt)}\n\n--- HISTORY ---\n${escapeHtml(JSON.stringify(log.chatHistory, null, 2))}</code></pre>
+            </details>
+          </div>
+          <div class="io-box">
+            <div class="bubble-bot"><strong>Bot:</strong> ${escapeHtml(log.cleanReply || '(Empty)')}</div>
+            <details>
+              <summary>🧪 Raw JSON Output</summary>
+              <pre><code>${escapeHtml(log.rawOutput || log.errorDetails || '')}</code></pre>
+            </details>
+          </div>
+        </div>
+      `;
+      if (prepend && logsList.firstChild) logsList.insertBefore(card, logsList.firstChild);
+      else logsList.appendChild(card);
+      totalLogs++;
+      logCountEl.innerText = `${totalLogs} requests logged`;
+    }
+
+    function connectSSE() {
+      const eventSource = new EventSource('/api/events');
+      eventSource.onmessage = (event) => {
+        try {
+          const payload = JSON.parse(event.data);
+          if (payload.type === 'init') {
+            updateStateUI(payload.data.state);
+            renderGraph(payload.data.graph);
+            renderLosRadar(payload.data.losRadar);
+            renderRetrievalComparison(payload.data.retrievalComparison);
+            if (Array.isArray(payload.data.banditDecisions)) {
+              payload.data.banditDecisions.slice().reverse().forEach((b) => renderBanditDecision(b, false));
+            }
+            if (payload.data.logs && payload.data.logs.length > 0) {
+              logsList.innerHTML = '';
+              payload.data.logs.slice().reverse().forEach((log) => renderLogCard(log, false));
+            }
+          } else if (payload.type === 'state') {
+            updateStateUI(payload.data);
+          } else if (payload.type === 'graph') {
+            renderGraph(payload.data);
+          } else if (payload.type === 'los_radar') {
+            renderLosRadar(payload.data);
+          } else if (payload.type === 'retrieval') {
+            renderRetrievalComparison(payload.data);
+          } else if (payload.type === 'bandit') {
+            renderBanditDecision(payload.data, true);
+          } else if (payload.type === 'log') {
+            renderLogCard(payload.data, true);
+          }
+        } catch (err) {
+          console.error('SSE parse error:', err);
+        }
+      };
+      eventSource.onerror = () => {
+        eventSource.close();
+        setTimeout(connectSSE, 3000);
+      };
+    }
+    renderLosRadar(null);
+    connectSSE();
+  </script>
+</body>
+</html>

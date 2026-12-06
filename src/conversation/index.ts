@@ -1,14 +1,14 @@
 /**
- * Konusma modullerini tek giris noktasindan disa acan baril dosya.
+ * Barrel file exposing the conversation modules from a single entry point.
  *
- * recent-messages, candidate-extractor ve confirmation modullerini yeniden
- * disa aktarir; projenin geri kalaninin tek bir import ile erisimini saglar.
+ * Re-exports recent-messages, candidate-extractor and confirmation so the
+ * rest of the project can access them with a single import.
  *
- * Giris: yok. Cikis: alt modullerin disa aktarimlari.
- * Rol: konusma katmaninin genel arayuzu.
+ * Input: none. Output: submodule exports.
+ * Role: public interface of the conversation layer.
  */
 export * from './recent-messages.js';
-// Alt modullerin disa aktarimlari (yeniden disa aktarim).
+// Submodule re-exports.
 export * from './candidate-extractor.js';
-// Onay akisi modulunun disa aktarimi.
+// Confirmation flow module export.
 export * from './confirmation.js';

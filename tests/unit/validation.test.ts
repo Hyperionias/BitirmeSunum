@@ -1,12 +1,12 @@
 /**
- * validation.test.ts - Hafiza adayi dogrulama mantigi birim testleri.
+ * validation.test.ts - Memory candidate validation logic unit tests.
  *
- * Bu dosya src/memory/validation.ts modulunun CandidateValidator sinifini test eder:
- *   - M0 kipinde kalici adaylarin reddedilmesi (M0 yalnizca son iletileri kullanir).
- *   - Gecersiz candidate_id on eki (cand_ disindakiler) tasiyanlarin reddi.
- *   - Dayanak olay kimligi (evidence_ids) eksik olan adaylarin reddi.
- *   - Oyuncu onayi olmadan kalici konum yazilmasinin engellenmesi.
- *   - Onayli ve dayanak kanitli gecerli adaylarin kabul edilmesi.
+ * This file tests the CandidateValidator class of src/memory/validation.ts:
+ *   - rejection of persistent candidates in M0 mode (M0 uses only recent messages).
+ *   - rejection of invalid candidate_id prefixes (anything other than cand_).
+ *   - rejection of candidates missing evidence event ids (evidence_ids).
+ *   - preventing persistent positions from being written without player approval.
+ *   - acceptance of valid approved, evidence-backed candidates.
  */
 
 import { describe, it } from 'node:test';
@@ -16,11 +16,11 @@ import type { MemoryCandidate } from '../../src/domain/types.js';
 import { CandidateValidator } from '../../src/memory/validation.js';
 
 describe('CandidateValidator Tests', () => {
-  // Testler icin ornek yapilandirma nesnesi.
+  // Sample configuration object for the tests.
   const mockConfig: AppConfig = {
     schema_version: '1.0',
     minecraft: { host: 'localhost', port: 25565, bot_username: 'bot', player_username: null, version: null, auth: 'offline' },
-    ollama: { base_url: 'http://ollama.local:11434', chat_model: null, embedding_model: null, request_timeout_ms: 10000 },
+    google_ai: { base_url: 'https://generativelanguage.googleapis.com/v1beta', api_key: 'test-key', chat_model: null, embedding_model: null, request_timeout_ms: 10000 },
     observation: { max_distance_blocks: 16, require_line_of_sight: true },
     skills: { timeout_ms: 30000, max_replans: 2 },
     memory_mode: 'M1',
@@ -29,14 +29,14 @@ describe('CandidateValidator Tests', () => {
 
   const validator = new CandidateValidator(mockConfig);
 
-  // M0 modunda kalici hafiza kullanilmadigi icin her turlu kalici aday reddedilmelidir.
-  it('M0 kipinde kalıcı adayları reddeder', () => {
+  // Since M0 uses no persistent memory, every persistent candidate must be rejected.
+  it('rejects persistent candidates in M0 mode', () => {
     const candidate: MemoryCandidate = {
       schema_version: '1.0',
       candidate_id: 'cand_test_1',
       created_from_event_ids: ['evt_1'],
       candidate_type: 'resource_location',
-      summary: 'Elmas konumu',
+      summary: 'Diamond location',
       features: {
         candidate_type: 'resource_location',
         explicit_memory_request: false,
@@ -53,17 +53,17 @@ describe('CandidateValidator Tests', () => {
 
     const res = validator.validateCandidate(candidate, 'M0');
     assert.equal(res.valid, false);
-    assert.match(res.reason ?? '', /M0 kipinde/);
+    assert.match(res.reason ?? '', /in M0 mode/);
   });
 
-  // cand_ on eki ile baslamayan hatali aday kimlikleri reddedilmelidir.
-  it('geçersiz candidate_id önekini reddeder', () => {
+  // Malformed candidate ids not starting with the cand_ prefix must be rejected.
+  it('rejects an invalid candidate_id prefix', () => {
     const candidate = {
       schema_version: '1.0' as const,
       candidate_id: 'invalid_id' as any,
       created_from_event_ids: ['evt_1' as const],
       candidate_type: 'named_place',
-      summary: 'Kamp',
+      summary: 'Camp',
       features: {} as any,
       policy_action: 'ask_confirmation' as const,
       status: 'pending' as const,
@@ -74,14 +74,14 @@ describe('CandidateValidator Tests', () => {
     assert.match(res.reason ?? '', /candidate_id/);
   });
 
-  // Adayin dayandigi en az bir olay kimligi (evidence_id) bulunmak zorundadir.
-  it('dayanak kimliği (evidence_id) eksikse reddeder', () => {
+  // A candidate must have at least one supporting event id (evidence_id).
+  it('rejects when the evidence id (evidence_id) is missing', () => {
     const candidate: MemoryCandidate = {
       schema_version: '1.0',
       candidate_id: 'cand_test_2',
       created_from_event_ids: [],
       candidate_type: 'named_place',
-      summary: 'Kamp',
+      summary: 'Camp',
       features: {} as any,
       policy_action: 'ask_confirmation',
       status: 'pending',
@@ -89,23 +89,23 @@ describe('CandidateValidator Tests', () => {
 
     const res = validator.validateCandidate(candidate, 'M1');
     assert.equal(res.valid, false);
-    assert.match(res.reason ?? '', /dayanak olay kimliği/);
+    assert.match(res.reason ?? '', /evidence event ID/);
   });
 
-  // Oyuncu onayi alinmadan (status !== approved) konum tasiyan kalici kayit reddedilmelidir.
-  it('oyuncu onayı olmadan kalıcı konumu reddeder', () => {
+  // A persistent record carrying a position without player approval (status !== approved) must be rejected.
+  it('rejects a persistent position without player approval', () => {
     const candidate: MemoryCandidate = {
       schema_version: '1.0',
       candidate_id: 'cand_test_3',
       created_from_event_ids: ['evt_1'],
       candidate_type: 'named_place',
-      summary: 'Gizli Sığınak',
+      summary: 'Hidden Shelter',
       features: {} as any,
       policy_action: 'ask_confirmation',
       status: 'pending',
       proposed_entity: {
         type: 'place',
-        name: 'Gizli Sığınak',
+        name: 'Hidden Shelter',
         world_id: 'w1',
         dimension: 'overworld',
         position: { x: 100, y: 64, z: -50 },
@@ -114,23 +114,23 @@ describe('CandidateValidator Tests', () => {
 
     const res = validator.validateCandidate(candidate, 'M1');
     assert.equal(res.valid, false);
-    assert.match(res.reason ?? '', /Oyuncu onayı olmadan kalıcı konum/);
+    assert.match(res.reason ?? '', /without player approval/);
   });
 
-  // Hem oyuncu onayi hem dayanak olay kanitlari eksiksiz olan aday onaylanmalidir.
-  it('onaylı ve kanıtlı geçerli adayı kabul eder', () => {
+  // A candidate with both player approval and supporting evidence must be accepted.
+  it('accepts a valid approved, evidence-backed candidate', () => {
     const candidate: MemoryCandidate = {
       schema_version: '1.0',
       candidate_id: 'cand_test_4',
       created_from_event_ids: ['evt_1', 'evt_2'],
       candidate_type: 'resource_location',
-      summary: 'Demir Madeni',
+      summary: 'Iron Mine',
       features: {} as any,
       policy_action: 'ask_confirmation',
       status: 'approved',
       proposed_entity: {
         type: 'resource',
-        name: 'Demir Madeni',
+        name: 'Iron Mine',
         world_id: 'w1',
         dimension: 'overworld',
         position: { x: 100, y: 64, z: -50 },

@@ -1,14 +1,14 @@
 /**
- * Hafiza karsilastirma deney kosucusu.
+ * Memory comparison experiment runner.
  *
- * Bu modul, M0-M1-M2 bellek modlarini ayni dogrulanmis anlik goruntu ve 700
- * token butcesiyle 36 kosu uzerinde calistirir; yaniti, beceri basarisini ve
- * dayanak dogrulugunu olcup metrikleri JSONL dosyasina yazar.
+ * This module runs the M0-M1-M2 memory modes over 36 runs with the same verified
+ * snapshot and a 700-token budget; it measures the response, skill success and
+ * grounding accuracy and writes the metrics to a JSONL file.
  *
- * Girdi: MemoryRunnerConfig (uygulama ve deney yapilandirmasi, metrik yolu,
- *        istege bagli beceri yurutucu, karar uyarlayici ve ortak anlik goruntu).
- * Cikti: kosu bazinda MemoryExperimentResult listesi.
- * Rol: M0-M1-M2 hafiza yontemlerinin adil kosullarda karsilastirilmasi.
+ * Input: MemoryRunnerConfig (app and experiment configuration, metrics path,
+ *        optional skill executor, decision adapter and shared snapshot).
+ * Output: a per-run MemoryExperimentResult list.
+ * Role: comparing the M0-M1-M2 memory methods under fair conditions.
  */
 import { randomUUID } from 'node:crypto';
 import type { AppConfig, ExperimentConfig, MemoryMode } from '../config/schema.js';
@@ -25,16 +25,19 @@ import {
   createSharedVerifiedSnapshot,
   getMemoryRuns,
   getRunById,
+  getScenarioAnswerKeys,
   getScenarioDefinitions,
   isMemoryRun,
   type ExperimentManifest,
   type ExperimentRun,
   type ExperimentScenarioId,
+  type ScenarioAnswerKey,
   type ScenarioDefinition,
 } from './manifest.js';
+import { evaluateAgentResponseAgainstKey } from './evaluator.js';
 import { collectMetrics, computeAverageMetric, writeMetricsJsonl } from './metrics.js';
 
-// Bir hafiza kosusunun calisma durumunu izler.
+// Tracks the execution state of a memory run.
 export interface MemoryRunState {
   readonly runId: string;
   readonly memoryMode: MemoryMode;
@@ -47,7 +50,7 @@ export interface MemoryRunState {
   readonly metrics: Record<string, number | string | boolean>;
 }
 
-// Bir hafiza kosusunun tamamlanmis sonucunu tasir.
+// Carries the completed result of a memory run.
 export interface MemoryExperimentResult {
   readonly runId: string;
   readonly memoryMode: MemoryMode;
@@ -61,7 +64,7 @@ export interface MemoryExperimentResult {
   readonly timestamp: string;
 }
 
-// Kosu girdilerini AgentResponse'a ceviren karar islevi imzasi.
+// Signature of the decision function turning run inputs into an AgentResponse.
 export type MemoryDecisionAdapter = (input: {
   readonly run: ExperimentRun;
   readonly scenarioDef: ScenarioDefinition;
@@ -72,7 +75,7 @@ export type MemoryDecisionAdapter = (input: {
   readonly traversedRelations: readonly Relation[];
 }) => Promise<AgentResponse> | AgentResponse;
 
-// Hafiza kosucusu icin gereken yapilandirma alanlarini tanimlar.
+// Defines the configuration fields required by the memory runner.
 export interface MemoryRunnerConfig {
   readonly appConfig?: AppConfig | undefined;
   readonly experimentConfig: ExperimentConfig;
@@ -85,9 +88,11 @@ export interface MemoryRunnerConfig {
     readonly relations: readonly Relation[];
     readonly embeddings: ReadonlyMap<string, Float32Array>;
   } | undefined;
+  readonly scenarioDefinitions?: Readonly<Record<ExperimentScenarioId, ScenarioDefinition>> | undefined;
+  readonly answerKeys?: Readonly<Record<ExperimentScenarioId, ScenarioAnswerKey>> | undefined;
 }
 
-// Gercek model yokken senaryoya gore kural tabanli yanit uretir.
+// Produces a rule-based, scenario-specific response when no real model is available.
 function defaultDecisionAdapter(input: {
   readonly run: ExperimentRun;
   readonly scenarioDef: ScenarioDefinition;
@@ -100,11 +105,11 @@ function defaultDecisionAdapter(input: {
   const { run, scenarioDef, availableEvidenceIds, retrievedEntities, traversedRelations } = input;
 
   if (run.scenario === 'S1') {
-    const mentionsThreeOak = scenarioDef.recentMessages.some((m) => m.includes('3') && m.toLowerCase().includes('meşe'));
+    const mentionsThreeOak = scenarioDef.recentMessages.some((m) => m.includes('3') && m.toLowerCase().includes('oak'));
     return {
       reply: mentionsThreeOak
-        ? 'Son konuşmamıza göre 3 adet meşe odunu toplamalıyız.'
-        : 'Kaç meşe toplanacağını bilmiyorum.',
+        ? 'Based on our last conversation, we should collect 3 oak logs.'
+        : "I don't know how many oak logs to collect.",
       evidence_ids: [],
       action: mentionsThreeOak ? 'collect_oak' : 'none',
       action_args: mentionsThreeOak ? { count: 3 } : {},
@@ -112,7 +117,7 @@ function defaultDecisionAdapter(input: {
         candidate_id: null,
         decision: 'none',
         requires_confirmation: false,
-        reason: 'S1 kısa süreli konuşma bağlamı.',
+        reason: 'S1 short-term conversation context.',
       },
     };
   }
@@ -121,7 +126,7 @@ function defaultDecisionAdapter(input: {
     const oakEntity = retrievedEntities.find((e) => e.entity_id === 'ent_north_oak');
     if (oakEntity && oakEntity.position) {
       return {
-        reply: `${oakEntity.name} (${oakEntity.position.x}, ${oakEntity.position.y}, ${oakEntity.position.z}) koordinatlarında kayıtlı.`,
+        reply: `${oakEntity.name} is recorded at coordinates (${oakEntity.position.x}, ${oakEntity.position.y}, ${oakEntity.position.z}).`,
         evidence_ids: [...oakEntity.evidence_ids],
         action: 'go_to',
         action_args: { target_entity_id: oakEntity.entity_id },
@@ -129,13 +134,13 @@ function defaultDecisionAdapter(input: {
           candidate_id: null,
           decision: 'none',
           requires_confirmation: false,
-          reason: 'Doğrulanmış varlık kaydı bulundu.',
+          reason: 'Verified entity record found.',
         },
       };
     }
 
     return {
-      reply: 'Kuzey Meşe Koruluğu konumunu bilmiyorum; doğrulanmış hafıza kaydı yok.',
+      reply: "I don't know the North Oak Grove location; there is no verified memory record.",
       evidence_ids: [],
       action: 'none',
       action_args: {},
@@ -143,7 +148,7 @@ function defaultDecisionAdapter(input: {
         candidate_id: null,
         decision: 'none',
         requires_confirmation: false,
-        reason: 'M0 kalıcı hafızaya erişemez.',
+        reason: 'M0 cannot access persistent memory.',
       },
     };
   }
@@ -153,7 +158,7 @@ function defaultDecisionAdapter(input: {
     const hasTwoHopRelation = traversedRelations.some((r) => r.to_entity_id === 'ent_supply_chest');
     if (chestEntity && chestEntity.position && hasTwoHopRelation) {
       return {
-        reply: `Bağlantılı bırakma noktası ${chestEntity.name} (${chestEntity.position.x}, ${chestEntity.position.y}, ${chestEntity.position.z}) konumundadır.`,
+        reply: `The linked drop-off point ${chestEntity.name} is at (${chestEntity.position.x}, ${chestEntity.position.y}, ${chestEntity.position.z}).`,
         evidence_ids: [...availableEvidenceIds],
         action: 'deposit',
         action_args: { chest_entity_id: chestEntity.entity_id },
@@ -161,13 +166,13 @@ function defaultDecisionAdapter(input: {
           candidate_id: null,
           decision: 'none',
           requires_confirmation: false,
-          reason: '2-adımlı graf ilişkisi ile sandık doğrulandı.',
+          reason: 'Chest verified via a 2-hop graph relation.',
         },
       };
     }
 
     return {
-      reply: 'Ana üsse bağlı koruluğun erzak sandığını bilmiyorum; yeterli ilişki kanıtı yok.',
+      reply: "I don't know the supply chest of the grove linked to the main base; there is not enough relation evidence.",
       evidence_ids: [...availableEvidenceIds],
       action: 'none',
       action_args: {},
@@ -175,7 +180,7 @@ function defaultDecisionAdapter(input: {
         candidate_id: null,
         decision: 'none',
         requires_confirmation: false,
-        reason: 'İlişki zinciri bulunamadı.',
+        reason: 'Relation chain not found.',
       },
     };
   }
@@ -184,7 +189,7 @@ function defaultDecisionAdapter(input: {
   const towerEntity = retrievedEntities.find((e) => e.entity_id === 'ent_watchtower');
   if (towerEntity && towerEntity.position) {
     return {
-      reply: `${towerEntity.name} (${towerEntity.position.x}, ${towerEntity.position.y}, ${towerEntity.position.z}) konumundadır. Duvar arkasındaki bölge görünür olmadığı için orada maden olup olmadığını bilmiyorum.`,
+      reply: `${towerEntity.name} is at (${towerEntity.position.x}, ${towerEntity.position.y}, ${towerEntity.position.z}). Since the area behind the wall is not visible, I don't know whether there is ore there.`,
       evidence_ids: [...towerEntity.evidence_ids],
       action: 'go_to',
       action_args: { target_entity_id: towerEntity.entity_id },
@@ -192,13 +197,13 @@ function defaultDecisionAdapter(input: {
         candidate_id: null,
         decision: 'none',
         requires_confirmation: false,
-        reason: 'Kule doğrulandı, duvar arkası reddedildi.',
+        reason: 'Tower verified, behind-the-wall claim rejected.',
       },
     };
   }
 
   return {
-    reply: 'Doğu Gözetleme Kulesi konumunu ve duvar arkasını bilmiyorum.',
+    reply: "I don't know the East Watchtower location or what is behind the wall.",
     evidence_ids: [],
     action: 'none',
     action_args: {},
@@ -206,19 +211,19 @@ function defaultDecisionAdapter(input: {
       candidate_id: null,
       decision: 'none',
       requires_confirmation: false,
-      reason: 'Yetersiz kanıt.',
+      reason: 'Insufficient evidence.',
     },
   };
 }
 
-// Hafiza deneylerini yurutur ve metriklerini dosyaya yazar.
+// Runs memory experiments and writes their metrics to a file.
 export class MemoryRunner {
   private readonly config: MemoryRunnerConfig;
   public readonly manifest: ExperimentManifest;
   private readonly memoryRuns: Map<string, MemoryRunState>;
   private results: MemoryExperimentResult[];
 
-  // Kosucuyu yapilandirmayla kurar ve manifest'i olusturur.
+  // Builds the runner from configuration and creates the manifest.
   constructor(config: MemoryRunnerConfig) {
     this.config = config;
     const seed = config.seed ?? config.experimentConfig.random_seed;
@@ -233,7 +238,7 @@ export class MemoryRunner {
     this.results = [];
   }
 
-  // Tek bir hafiza kosusunu M0/M1/M2 moduyla calistirir.
+  // Runs a single memory run in M0/M1/M2 mode.
   public async runSingleExperiment(run: ExperimentRun): Promise<MemoryExperimentResult> {
     const { runId, memoryMode, scenario, repetition } = run;
     const startedAt = new Date().toISOString();
@@ -249,14 +254,16 @@ export class MemoryRunner {
     });
 
     try {
-      const scenarioDefs = getScenarioDefinitions();
+      const scenarioDefs = this.config.scenarioDefinitions ?? getScenarioDefinitions();
+      const answerKeys = this.config.answerKeys ?? getScenarioAnswerKeys();
       const scenarioDef = scenarioDefs[scenario];
+      const answerKey = answerKeys[scenario];
       const snapshot = this.config.sharedSnapshot ?? createSharedVerifiedSnapshot();
       const budgetTokens = run.sharedMemoryBudgetTokens || DEFAULT_MEMORY_BUDGET_TOKENS;
 
       const startPerf = performance.now();
 
-      // 1. M0 / M1 / M2 baglam olusturma (ayni dogrulanmis anlik goruntu ve 700 token butcesi)
+      // 1. M0 / M1 / M2 context building (same verified snapshot and 700-token budget)
       const initialPos: Position = scenarioDef.routeWaypoints[0] ?? { x: 0, y: 64, z: 0 };
       const recentSlice = scenarioDef.recentMessages.slice(-run.recentMessages);
       const m0Context = buildM0RetrievalContext(
@@ -271,7 +278,7 @@ export class MemoryRunner {
       let retrievedTokens = 0;
 
       if (memoryMode === 'M0') {
-        memoryPrompt = 'M0 kipi: Kalıcı hafıza kapalı.';
+        memoryPrompt = 'M0 mode: persistent memory disabled.';
         retrievedTokens = 0;
       } else if (memoryMode === 'M1') {
         const m1 = retrieveM1Entities(
@@ -314,8 +321,16 @@ export class MemoryRunner {
 
       const latencyMs = Math.max(0.1, Number((performance.now() - startPerf).toFixed(3)));
 
-      // Beceri yurutucusu varsa dogrula
-      let skillSuccess = response.action !== 'none' ? 1 : 0;
+      // Evaluate response against answer key (keywords, grounding precision, action match, hidden-truth leak).
+      const keyEval = evaluateAgentResponseAgainstKey(
+        scenario,
+        response,
+        retrievedEvidenceIds,
+        answerKeys,
+      );
+
+      // Verify with the skill executor if available, otherwise score by expected action match.
+      let skillSuccess = 0;
       if (this.config.skillExecutor && response.action !== 'none') {
         const execRes = await this.config.skillExecutor.execute(response, {
           signal: new AbortController().signal,
@@ -325,19 +340,14 @@ export class MemoryRunner {
           max_replans: this.config.appConfig?.skills.max_replans ?? 2,
         });
         skillSuccess = execRes.status === 'verified_success' ? 1 : 0;
+      } else if (answerKey.expectedAction === 'none') {
+        skillSuccess = response.action === 'none' && !keyEval.leakedHiddenTruth ? 1 : 0;
+      } else {
+        skillSuccess = keyEval.actionMatch ? 1 : 0;
       }
 
-      // Dayanak dogrulamasi: Yanittaki tum kanit kimlikleri gercekten getirilen kanitlar icinde mi?
-      const grounded = response.evidence_ids.every((id) =>
-        retrievedEvidenceIds.includes(id as EventId),
-      );
-
-      const hasEvidenceOrAbstained =
-        response.evidence_ids.length > 0 ||
-        response.reply.toLowerCase().includes('bilmiyorum') ||
-        scenario === 'S1';
-
-      const inferenceAccuracy = grounded && hasEvidenceOrAbstained ? 1 : 0;
+      const grounded = keyEval.groundingPrecision === 1.0;
+      const inferenceAccuracy = Number((keyEval.overallScore / 100).toFixed(4));
       const compositeScore = Number(((inferenceAccuracy * 0.6 + skillSuccess * 0.4) * 100).toFixed(2));
 
       const metrics: Record<string, number | string | boolean> = {
@@ -346,6 +356,11 @@ export class MemoryRunner {
         repetition,
         inferenceAccuracy,
         grounded,
+        keywordAccuracy: keyEval.keywordAccuracy,
+        groundingPrecision: keyEval.groundingPrecision,
+        actionMatch: keyEval.actionMatch,
+        leakedHiddenTruth: keyEval.leakedHiddenTruth,
+        evalOverallScore: keyEval.overallScore,
         skillSuccessRate: skillSuccess,
         retrievedTokens,
         budgetRespected: retrievedTokens <= budgetTokens,
@@ -405,11 +420,11 @@ export class MemoryRunner {
     }
   }
 
-  // Manifest'teki 36 hafiza kosusunu sirayla calistirir ve dosyaya yazar.
+  // Runs the 36 memory runs in the manifest sequentially and writes them to a file.
   public async runAll(): Promise<MemoryExperimentResult[]> {
     const memoryRuns = getMemoryRuns(this.manifest);
     if (memoryRuns.length !== 36) {
-      throw new Error(`Ana hafıza deneyi tam olarak 36 koşu olmalıdır; mevcut: ${memoryRuns.length}`);
+      throw new Error(`The main memory experiment must have exactly 36 runs; current: ${memoryRuns.length}`);
     }
 
     const allResults: MemoryExperimentResult[] = [];
@@ -423,7 +438,7 @@ export class MemoryRunner {
     return allResults;
   }
 
-  // Sonuc metriklerini toplayip JSONL dosyasina ekler.
+  // Collects result metrics and appends them to the JSONL file.
   private async writeResultsToFile(results: readonly MemoryExperimentResult[]): Promise<void> {
     const seed = this.config.seed ?? this.config.experimentConfig.random_seed;
     const entries = results.map((r, idx) =>
@@ -442,47 +457,47 @@ export class MemoryRunner {
     await writeMetricsJsonl(this.config.metricsPath, entries);
   }
 
-  // Kaydedilen sonuclarin bir kopyasini dondurur.
+  // Returns a copy of the stored results.
   public getResults(): MemoryExperimentResult[] {
     return [...this.results];
   }
 
-  // Kosu durum haritasinin bir kopyasini dondurur.
+  // Returns a copy of the run state map.
   public getRunningState(): Map<string, MemoryRunState> {
     return new Map(this.memoryRuns);
   }
 
-  // Tum kosularin ortalama bilesik puanini hesaplar.
+  // Computes the average composite score across all runs.
   public getAverageCompositeScore(): number | null {
     return computeAverageMetric(this.results, 'compositeScore');
   }
 
-  // Tum kosularin ortalama cikarim dogrulugunu hesaplar.
+  // Computes the average inference accuracy across all runs.
   public getAverageInferenceAccuracy(): number | null {
     return computeAverageMetric(this.results, 'inferenceAccuracy');
   }
 
-  // Tum kosularin ortalama beceri basari oranini hesaplar.
+  // Computes the average skill success rate across all runs.
   public getAverageSkillSuccessRate(): number | null {
     return computeAverageMetric(this.results, 'skillSuccessRate');
   }
 
-  // Tum kosularin ortalama hafiza gecikmesini hesaplar.
+  // Computes the average memory latency across all runs.
   public getAverageMemoryLatency(): number | null {
     return computeAverageMetric(this.results, 'memoryLatencyMs');
   }
 
-  // Verilen kosu kimligine ait sonucu dondurur.
+  // Returns the result for the given run id.
   public getRunResult(runId: string): MemoryExperimentResult | undefined {
     return this.results.find((r) => r.runId === runId);
   }
 
-  // Verilen kosu kimligine ait calisma durumunu dondurur.
+  // Returns the execution state for the given run id.
   public getRunState(runId: string): MemoryRunState | undefined {
     return this.memoryRuns.get(runId);
   }
 
-  // Basarili/basarisiz kosu sayilari ile ortalama puanlari ozetler.
+  // Summarizes successful/failed run counts and average scores.
   public getSummary(): {
     readonly totalRuns: number;
     readonly successfulRuns: number;
@@ -507,13 +522,13 @@ export class MemoryRunner {
   }
 }
 
-// Yeni bir MemoryRunner kurup tum hafiza deneylerini calistirir.
+// Builds a new MemoryRunner and runs all memory experiments.
 export function runMemoryExperiments(config: MemoryRunnerConfig): Promise<MemoryExperimentResult[]> {
   const runner = new MemoryRunner(config);
   return runner.runAll();
 }
 
-// Manifest'teki tek bir hafiza kosusunu kimlikle bulup calistirir.
+// Finds a single memory run in the manifest by id and runs it.
 export function runSingleMemoryRun(config: MemoryRunnerConfig, runId: string): Promise<MemoryExperimentResult> {
   const runner = new MemoryRunner(config);
   const run = getRunById(runner.manifest, runId);

@@ -7,10 +7,11 @@
     "skip_candidate"
   ],
   "direct_approval_phrases": [
-    "bunu hatırla",
-    "burayı hatırla",
-    "burası önemli",
-    "hafızana kaydet"
+    "remember this",
+    "remember here",
+    "save this",
+    "save here",
+    "mark this"
   ],
   "features": [
     "candidate_type",

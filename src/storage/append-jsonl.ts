@@ -1,44 +1,44 @@
-// JSONL ekleme ve okuma yardimcilari.
-// Eklemeli JSONL dosyalarina satir basina tek ve gecerli bir JSON nesnesi ekler;
-// mevcut satirlari silmez ve sessizce degistirmez.
-// Girdi: dosya yolu (filePath) ve yazilacak JSON nesnesi (record).
-// Cikti: appendJsonlRecord bir satir ekler; readJsonlRecords satirlari ayristirip
-//        T dizisi olarak dondurur.
-// Rol: events.jsonl, candidates.jsonl ve feedback.jsonl gibi eklemeli gunluklerin
-//      guvenli saklanmasini saglar.
+// JSONL append and read helpers.
+// Appends exactly one valid JSON object per line to append-only JSONL files;
+// never deletes or silently modifies existing lines.
+// Input: file path (filePath) and the JSON object to write (record).
+// Output: appendJsonlRecord appends one line; readJsonlRecords parses the lines and
+//        returns them as an array of T.
+// Role: safe storage of append-only logs such as events.jsonl, candidates.jsonl and
+//      feedback.jsonl.
 
 import { appendFile, readFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import { mkdir } from 'node:fs/promises';
 
 /**
- * Eklemeli JSONL dosyalarina satir basina tek ve gecerli bir JSON nesnesi ekler.
- * Mevcut satirlari kesinlikle silmez veya sessizce degistirmez.
+ * Appends exactly one valid JSON object per line to append-only JSONL files.
+ * Never deletes or silently modifies existing lines.
  */
 export async function appendJsonlRecord<T extends object>(filePath: string, record: T): Promise<void> {
-  // Hedef dizin yoksa once olustur; recursive bayragi ara dizinleri de acar.
+  // Create the target directory first if missing; recursive also creates intermediate dirs.
   await mkdir(dirname(filePath), { recursive: true });
-  // Kayit tek satirlik JSON olur ve satir sonu karakteriyle sonlanir.
+  // The record becomes a single-line JSON terminated by a newline.
   const line = JSON.stringify(record) + '\n';
-  // Dosyanin sonuna ekle; mevcut satirlara dokunulmaz.
+  // Append to the end of the file; existing lines are untouched.
   await appendFile(filePath, line, 'utf-8');
 }
 
 /**
- * JSONL dosyasindaki tum satirlari sirayla okur ve ayristirir.
+ * Reads and parses all lines of a JSONL file in order.
  */
 export async function readJsonlRecords<T>(filePath: string): Promise<T[]> {
   try {
     const content = await readFile(filePath, 'utf-8');
-    // Bos satirlari atla ve kalan satirlari ayristir.
+    // Skip empty lines and parse the rest.
     const lines = content.split('\n').filter((l) => l.trim().length > 0);
     return lines.map((l) => JSON.parse(l) as T);
   } catch (err: unknown) {
-    // Dosya bulunamadiysa (ENOENT) kayit yok kabul edilir; bos dizi doner.
+    // If the file is not found (ENOENT), there are no records; return an empty array.
     if (typeof err === 'object' && err !== null && 'code' in err && (err as { code: string }).code === 'ENOENT') {
       return [];
     }
-    // Diger hatalar yukari firlatilir.
+    // Other errors are rethrown.
     throw err;
   }
 }

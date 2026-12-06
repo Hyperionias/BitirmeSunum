@@ -1,20 +1,20 @@
 // =============================================================================
 // contextual-bandit.ts
 // -----------------------------------------------------------------------------
-// Bu modul, F1 ogrenilmis hafiza politikasi icin tablosal baglamsal bant
-// (contextual bandit) sinifini ve yardimci yapilari icerir.
-// Girisler: hafiza adayi (MemoryCandidate) ve adayin ozellikleri.
-// Ciktilar: secilen eylem (PolicyAction), guncellenmis Q degerleri ve
-// disa aktarilabilir baglam tablosu (contexts).
-// Projedeki rolu: oyuncu geri bildiriminden odul alarak hangi hafiza adayinda
-// onay istenecegini (ask_confirmation) veya atlanacagini (skip_candidate)
-// ogrenmek.
+// This module contains the tabular contextual bandit class and helper
+// structures for the F1 learned memory policy.
+// Inputs: a memory candidate (MemoryCandidate) and its features.
+// Outputs: the selected action (PolicyAction), updated Q values and an
+// exportable context table (contexts).
+// Role in the project: learn, from player-feedback rewards, for which memory
+// candidates to ask for confirmation (ask_confirmation) or skip
+// (skip_candidate).
 // =============================================================================
 
 import type { MemoryCandidate, PolicyAction } from '../domain/types.js';
 import { extractContextKey, isDirectApproval } from './features.js';
 
-// Bant hiperparametrelerini tanimlar: epsilon programi ve rastgele tohum.
+// Defines the bandit hyperparameters: epsilon schedule and random seed.
 export interface BanditHyperparameters {
   readonly epsilon_start: number;
   readonly epsilon_min: number;
@@ -22,7 +22,7 @@ export interface BanditHyperparameters {
   readonly random_seed: number;
 }
 
-// Varsayilan bant hiperparametreleri; tekrarlanabilirlik icin sabit tohum.
+// Default bandit hyperparameters; fixed seed for reproducibility.
 export const DEFAULT_BANDIT_PARAMS: BanditHyperparameters = {
   epsilon_start: 0.3,
   epsilon_min: 0.05,
@@ -30,7 +30,7 @@ export const DEFAULT_BANDIT_PARAMS: BanditHyperparameters = {
   random_seed: 22011645,
 };
 
-// Bir baglam icin her eylemin Q degerini ve secim sayaclarini tutar.
+// Holds each action's Q value and selection counters for a context.
 export interface ContextQValues {
   ask_confirmation: number;
   skip_candidate: number;
@@ -40,9 +40,9 @@ export interface ContextQValues {
   };
 }
 
-// Tekrarlanabilir rastgelelik icin dogrusal kongruens ureteci (LCG).
+// Linear congruential generator (LCG) for reproducible randomness.
 /**
- * Tekrarlanabilir deneyler icin deterministik LCG PRNG
+ * Deterministic LCG PRNG for reproducible experiments
  */
 export class DeterministicRandom {
   private state: number;
@@ -57,7 +57,7 @@ export class DeterministicRandom {
   }
 }
 
-// F1 tablosal baglamsal bant: baglam anahtariyla ayrilan bir Q tablosu kullanir.
+// F1 tabular contextual bandit: uses a Q table partitioned by context key.
 export class ContextualBandit {
   readonly policyVersion = 'F1-tabular-bandit';
   private epsilon: number;
@@ -84,12 +84,12 @@ export class ContextualBandit {
     }
   }
 
-  // Su anki epsilon (kesif orani) degerini dondurur.
+  // Returns the current epsilon (exploration rate).
   getEpsilon(): number {
     return this.epsilon;
   }
 
-  // Verilen baglam anahtari icin Q tablosu girdisini getirir; yoksa olusturur.
+  // Gets the Q table entry for the given context key; creates it if missing.
   private getOrCreateContext(contextKey: string): ContextQValues {
     let entry = this.table.get(contextKey);
     if (!entry) {
@@ -106,10 +106,10 @@ export class ContextualBandit {
     return entry;
   }
 
-  // Aday icin eylem secer; dogrudan onay varsa onay, aksi halde epsilon-greedy.
+  // Selects an action for the candidate; confirmation on direct approval, otherwise epsilon-greedy.
   /**
-   * Epsilon-greedy eylem secimi.
-   * explore: false oldugunda tamamen acgozlu (greedy) secim yapar (test/cikarim kipi).
+   * Epsilon-greedy action selection.
+   * When explore is false, selects fully greedily (test/inference mode).
    */
   selectAction(candidate: MemoryCandidate, explore = true): PolicyAction {
     if (candidate.policy_action === 'direct_approve' || isDirectApproval(candidate.summary)) {
@@ -117,10 +117,25 @@ export class ContextualBandit {
     }
 
     const contextKey = extractContextKey(candidate.features);
-    const entry = this.getOrCreateContext(contextKey);
 
-    if (explore && this.prng.next() < this.epsilon) {
-      return this.prng.next() < 0.5 ? 'ask_confirmation' : 'skip_candidate';
+    if (explore) {
+      const entry = this.getOrCreateContext(contextKey);
+      if (this.prng.next() < this.epsilon) {
+        return this.prng.next() < 0.5 ? 'ask_confirmation' : 'skip_candidate';
+      }
+      if (entry.ask_confirmation > entry.skip_candidate) {
+        return 'ask_confirmation';
+      }
+      if (entry.skip_candidate > entry.ask_confirmation) {
+        return 'skip_candidate';
+      }
+      return 'ask_confirmation';
+    }
+
+    // Greedy evaluation/inference must never mutate the Q-table with unseen dev/test context keys.
+    const entry = this.table.get(contextKey);
+    if (!entry) {
+      return 'ask_confirmation';
     }
 
     if (entry.ask_confirmation > entry.skip_candidate) {
@@ -128,14 +143,14 @@ export class ContextualBandit {
     } else if (entry.skip_candidate > entry.ask_confirmation) {
       return 'skip_candidate';
     } else {
-      // Baslangicta esitlik durumunda bilgi guvenligi icin onay sor
+      // On an initial tie, ask for confirmation to be safe
       return 'ask_confirmation';
     }
   }
 
-  // Secilen eylem icin Q degerini artimsal ortalama ile gunceller.
+  // Updates the Q value of the selected action with an incremental mean.
   /**
-   * Q degerini artimsal ortalama ile gunceller:
+   * Updates the Q value with an incremental mean:
    * Q(c, a) <- Q(c, a) + (1 / N(c, a)) * (reward - Q(c, a))
    */
   update(candidate: MemoryCandidate, action: PolicyAction, reward: number): void {
@@ -147,12 +162,12 @@ export class ContextualBandit {
     entry[action] += (1 / n) * (reward - entry[action]);
   }
 
-  // Epsilon degerini minimum sinira kadar ussel olarak azaltir.
+  // Decays epsilon exponentially down to the minimum bound.
   decayEpsilon(): void {
     this.epsilon = Math.max(this.params.epsilon_min, this.epsilon * this.params.epsilon_decay);
   }
 
-  // Q tablosunu serilestirilebilir bir kayda donusturup dondurur.
+  // Converts the Q table into a serializable record and returns it.
   exportContexts(): Record<string, ContextQValues> {
     const result: Record<string, ContextQValues> = {};
     for (const [k, v] of this.table.entries()) {

@@ -1,28 +1,28 @@
 // =============================================================================
 // fixed-policy.ts
 // -----------------------------------------------------------------------------
-// Bu modul, F0 sabit kuralli temel politikayi (baseline) uygular.
-// Girisler: hafiza adayi (MemoryCandidate).
-// Ciktilar: ask_confirmation veya skip_candidate eylemi.
-// Projedeki rolu: ogrenilmis politikanin (F1) karsilastirilacagi sabit referans
-// noktasi olmak; ogrenme kullanmadan kural tabanli karar verir.
+// This module implements the F0 fixed rule-based baseline policy.
+// Inputs: a memory candidate (MemoryCandidate).
+// Outputs: an ask_confirmation or skip_candidate action.
+// Role in the project: serve as the fixed reference point the learned policy (F1)
+// is compared against; decides by rules without learning.
 // =============================================================================
 
 import type { MemoryCandidate, PolicyAction } from '../domain/types.js';
 import { isDirectApproval } from './features.js';
 
-// F0 temel politikasi; yalnizca kural tabanli karar verir, ogrenme yoktur.
+// F0 baseline policy; rule-based decisions only, no learning.
 export class FixedPolicy {
   readonly policyVersion = 'F0-fixed-baseline';
 
-  // Adayi sabit kurallara gore degerlendirir ve guvenli varsayilan onayla karar verir.
+  // Evaluates the candidate against fixed rules, defaulting safely to confirmation.
   /**
-   * F0 Sabit Kuralli Politika:
-   * 1. Dogrudan onay ("bunu hatirla") ifadesi varsa -> ask_confirmation
-   * 2. Oyuncunun adlandirdigi konum (player_named_location) -> ask_confirmation
-   * 3. Sandik iceren konum (contains_chest) -> ask_confirmation
-   * 4. Gorevle ilgili ve yuksek yenilikteki kaynak -> ask_confirmation
-   * 5. Diger tum siradan/mukerrer durumlarda -> skip_candidate
+   * F0 Fixed Rule-Based Policy:
+   * 1. Direct approval phrase ("remember this") present -> ask_confirmation
+   * 2. Player-named location (player_named_location) -> ask_confirmation
+   * 3. Location containing a chest (contains_chest) -> ask_confirmation
+   * 4. Task-relevant, high-novelty resource -> ask_confirmation
+   * 5. All other ordinary/duplicate cases -> skip_candidate
    */
   decide(candidate: MemoryCandidate): PolicyAction {
     if (candidate.policy_action === 'direct_approve' || isDirectApproval(candidate.summary)) {
@@ -31,22 +31,22 @@ export class FixedPolicy {
 
     const { features } = candidate;
 
-    // Oyuncunun adlandirdigi konum onemli sayilir.
+    // A player-named location counts as important.
     if (features.player_named_location) {
       return 'ask_confirmation';
     }
 
-    // Sandik iceren konum onemli sayilir.
+    // A location containing a chest counts as important.
     if (features.contains_chest) {
       return 'ask_confirmation';
     }
 
-    // Gorevle ilgili, yeni ve daha once gorulmemis kaynak onemli sayilir.
+    // A task-relevant, novel, previously unseen resource counts as important.
     if (features.task_relevance && features.novelty === 'high' && !features.similar_record_exists) {
       return 'ask_confirmation';
     }
 
-    // Kalan tum siradan veya mukerrer adaylar atlanir.
+    // All remaining ordinary or duplicate candidates are skipped.
     return 'skip_candidate';
   }
 }

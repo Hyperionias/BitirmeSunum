@@ -1,10 +1,10 @@
-// Izinli becerilerin belirleyici (deterministik) senaryo testi.
-// Girdi: sabit senaryo yapilandirmasi, sahte (stub) dunya adaptoru ve onceden
-//        hazirlanmis ajan yanitlari adim listesi.
-// Cikti: iki calistirmanin birebir ayni sonuc urettigi ve her adimin beklenen
-//        durumu (verified_success veya failed) dogrulanir.
-// Rol: follow_player, go_to, collect_oak, deposit ve stop becerilerinin onay
-//      kurallari dahil tekrar uretilebilir calistigini kanitlar.
+// Deterministic scenario test of the allowed skills.
+// Input: fixed scenario configuration, stub world adapter and a pre-built
+//        list of agent response steps.
+// Output: verifies that two runs produce identical results and that each step has
+//        the expected status (verified_success or failed).
+// Role: proves that the follow_player, go_to, collect_oak, deposit and stop skills
+//      run reproducibly, including the confirmation rules.
 
 import assert from 'node:assert/strict';
 import test from 'node:test';
@@ -16,7 +16,7 @@ import { OAK_LOG_ITEM_NAME } from '../../src/skills/collect-oak.js';
 import type { ChestSession, SkillResult, SkillWorldAdapter } from '../../src/skills/contracts.js';
 import { CompanionSkillExecutor } from '../../src/skills/executor.js';
 
-// Test boyunca sabit kalan senaryo yapilandirmasi.
+// Scenario configuration that stays fixed during the test.
 const scenarioConfig: AppConfig = {
   schema_version: '1.0',
   minecraft: {
@@ -27,10 +27,11 @@ const scenarioConfig: AppConfig = {
     version: '1.20.4',
     auth: 'offline',
   },
-  ollama: {
-    base_url: 'http://127.0.0.1:11434',
-    chat_model: 'qwen2.5:7b',
-    embedding_model: 'nomic-embed-text',
+  google_ai: {
+    api_key: 'test-key',
+    base_url: 'https://generativelanguage.googleapis.com/v1beta',
+    chat_model: 'gemini-2.5-flash',
+    embedding_model: 'gemini-embedding-2',
     request_timeout_ms: 30000,
   },
   observation: {
@@ -45,19 +46,19 @@ const scenarioConfig: AppConfig = {
   pretest_settings_frozen: false,
 };
 
-// Sahte dunya ve adimlarla beceri akisini calistirip sonuclari dondurur.
+// Runs the skill flow over the stub world and steps and returns the results.
 async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> {
-  // Bot ve oyuncunun baslangic konumlari.
+  // Starting positions of the bot and the player.
   let botPosition: Position = { x: 0, y: 64, z: 0 };
   const playerPosition: Position = { x: 4, y: 64, z: 0 };
-  // Onayli varlik haritasi: mesire korusu ve kamp sandigi.
+  // Confirmed entity map: oak grove and camp chest.
   const approvedEntities = new Map<EntityId, Entity>([
     [
       'ent_oak_grove',
       {
         entity_id: 'ent_oak_grove',
         type: 'resource',
-        name: 'Meşe Korusu',
+        name: 'Oak Grove',
         world_id: 'world_s3',
         dimension: 'minecraft:overworld',
         position: { x: 10, y: 64, z: 4 },
@@ -71,7 +72,7 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
       {
         entity_id: 'ent_camp_chest',
         type: 'chest',
-        name: 'Kamp Sandığı',
+        name: 'Camp Chest',
         world_id: 'world_s3',
         dimension: 'minecraft:overworld',
         position: { x: 2, y: 64, z: 2 },
@@ -82,7 +83,7 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
     ],
   ]);
 
-  // Baslangicta gorunur olan mesire kutukleri.
+  // Oak logs visible at the start.
   let visibleLogs: Position[] = [
     { x: 10, y: 64, z: 4 },
     { x: 11, y: 64, z: 4 },
@@ -91,7 +92,7 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
   let botOakCount = 0;
   let chestOakCount = 0;
 
-  // Gercek oyuna dokunmayan sahte dunya adaptoru.
+  // Stub world adapter that does not touch the real game.
   const world: SkillWorldAdapter = {
     getBotState: () => ({
       world_id: 'world_s3',
@@ -113,7 +114,7 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
       botPosition = { x: target.x - 1, y: target.y, z: target.z };
     },
     findVisibleOakLogs: () => visibleLogs,
-    // Kutuk madenciligini taklit eder ve bot sayacini artirir.
+    // Simulates log mining and increments the bot counter.
     mineAndCollectOakLog: async (blockPos) => {
       visibleLogs = visibleLogs.filter(
         (p) => p.x !== blockPos.x || p.y !== blockPos.y || p.z !== blockPos.z,
@@ -121,8 +122,34 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
       botOakCount += 1;
     },
     getInventoryItemCount: (name) => (name === OAK_LOG_ITEM_NAME ? botOakCount : 0),
+    isKnownItem: () => true,
+    craftItem: async () => {},
+    canSmelt: () => true,
+    smeltItem: async () => {},
+    isKnownBlock: () => true,
+    findAndGoTo: async () => ({ name: 'cave', position: { x: 0, y: 60, z: 0 }, distance: 1 }),
+    lookAtTarget: async () => 'you',
+    approachTarget: async () => ({ name: 'chest', position: { x: 0, y: 64, z: 0 }, distance: 1 }),
+    equipAllArmor: async () => ['iron_helmet'],
+    unequipSlots: async () => ['iron_helmet'],
+    transferWithChest: async () => ({ total: 1, summary: '1 oak_log', chest: { x: 0, y: 64, z: 0 } }),
+    placeBlock: async () => ({ x: 0, y: 64, z: 0 }),
+    eatFood: async () => ({ item: 'bread', foodBefore: 10, foodAfter: 15 }),
+    mineBlocks: async (_b: string, c: number) => c,
+    isKnownEntityType: () => true,
+    attackMobs: async (_t: string, c: number) => ({ killed: c, pickedUp: 0 }),
+    sleepInBed: async () => ({ x: 0, y: 64, z: 0 }),
+    wakeUp: async () => {},
+    equipItem: async () => 'hand' as const,
+    giveItemToPlayer: async () => ({ total: 1, summary: '1 bread' }),
+    useTargetBlock: async () => ({ block: 'oak_door', position: { x: 0, y: 64, z: 0 }, change: 'opened' }),
+    farmCrops: async (_m: 'harvest' | 'plant', _c: string, n: number) => ({ done: n, extra: 0 }),
+    fishItems: async (c: number) => ({ caught: c, summary: `${c} cod` }),
+    buildStructure: async () => ({ placed: 1, required: 1 }),
+    pickupNearbyItems: async () => ({ total: 1, summary: '1 oak_log' }),
+    setBackgroundBehavior: (_b: string, e: boolean) => e,
     isInventoryFull: () => false,
-    // Sandik oturumunu taklit eder; depozito envanterden sandiga tasir.
+    // Simulates a chest session; deposit moves items from the inventory to the chest.
     openChestSession: async (): Promise<ChestSession> => ({
       getChestItemCount: (name) => (name === OAK_LOG_ITEM_NAME ? chestOakCount : 0),
       depositItems: async (_name, count) => {
@@ -139,57 +166,57 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
     closeActiveContainer: async () => {},
   };
 
-  // Bot yasam dongusu ve beceri yurutucusu sahte dunya uzerinde kurulur.
+  // The bot lifecycle and skill executor are set up over the stub world.
   const lifecycle = new BotLifecycleManager(scenarioConfig);
   const executor = new CompanionSkillExecutor(world);
-  // Senaryonun izledigi alti ajan yaniti adimi.
+  // The six agent response steps followed by the scenario.
   const steps: AgentResponse[] = [
     {
-      reply: 'Seni takip ediyorum.',
+      reply: 'Following you.',
       evidence_ids: ['evt_obs_1'],
       action: 'follow_player',
       action_args: {},
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
     {
-      reply: 'Onaysız hedef denemesi.',
+      reply: 'Unconfirmed target attempt.',
       evidence_ids: ['evt_obs_1'],
       action: 'go_to',
       action_args: { target_entity_id: 'ent_unapproved_cave' },
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
     {
-      reply: 'Onaylı meşe korusuna gidiyorum.',
+      reply: 'Going to the confirmed oak grove.',
       evidence_ids: ['evt_obs_1'],
       action: 'go_to',
       action_args: { target_entity_id: 'ent_oak_grove' },
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
     {
-      reply: '3 meşe kütüğü topluyorum.',
+      reply: 'Collecting 3 oak logs.',
       evidence_ids: ['evt_obs_1'],
       action: 'collect_oak',
       action_args: { count: 3 },
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
     {
-      reply: 'Toplanan meşeleri kamp sandığına bırakıyorum.',
+      reply: 'Depositing the collected oak into the camp chest.',
       evidence_ids: ['evt_obs_2'],
       action: 'deposit',
       action_args: { chest_entity_id: 'ent_camp_chest' },
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
     {
-      reply: 'Duruyorum.',
+      reply: 'Stopping.',
       evidence_ids: [],
       action: 'stop',
       action_args: {},
-      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'Yok' },
+      memory_decision: { candidate_id: null, decision: 'none', requires_confirmation: false, reason: 'None' },
     },
   ];
 
   const results: SkillResult[] = [];
-  // Her adim icin yeni bir beceri baglami olustur ve calistir.
+  // Create and run a new skill context for each step.
   for (const step of steps) {
     const ctx = lifecycle.createSkillContext(1000, true);
     results.push(await executor.execute(step, ctx));
@@ -198,18 +225,18 @@ async function runDeterministicSkillScenario(): Promise<readonly SkillResult[]> 
   return results;
 }
 
-// Beceri akisini iki kez calistirir ve sonuclarin birebir ayni oldugunu dogrular.
-test('Tekrar üretilebilir beceri senaryosu: takip, onaysız go_to reddi, onaylı go_to, meşe toplama, sandığa bırakma ve stop', async () => {
+// Runs the skill flow twice and verifies that the results are identical.
+test('Reproducible skill scenario: follow, unconfirmed go_to rejection, confirmed go_to, oak collection, chest deposit and stop', async () => {
   const run1 = await runDeterministicSkillScenario();
   const run2 = await runDeterministicSkillScenario();
 
-  // Ayni senaryo ayni sonuc dizisini uretmelidir.
+  // The same scenario must produce the same result sequence.
   assert.deepEqual(run1, run2);
-  // Her adimin beklenen durumunu kontrol et.
+  // Check the expected status of each step.
   assert.equal(run1[0]?.status, 'verified_success'); // follow_player
-  assert.equal(run1[1]?.status, 'failed'); // onaysiz go_to reddedilmeli
-  assert.equal(run1[2]?.status, 'verified_success'); // onayli go_to
-  assert.equal(run1[3]?.status, 'verified_success'); // collect_oak (3 adet)
-  assert.equal(run1[4]?.status, 'verified_success'); // deposit (sandik artisi dogrulandi)
+  assert.equal(run1[1]?.status, 'failed'); // unconfirmed go_to must be rejected
+  assert.equal(run1[2]?.status, 'verified_success'); // confirmed go_to
+  assert.equal(run1[3]?.status, 'verified_success'); // collect_oak (3 logs)
+  assert.equal(run1[4]?.status, 'verified_success'); // deposit (chest increase verified)
   assert.equal(run1[5]?.status, 'verified_success'); // stop
 });

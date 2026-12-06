@@ -1,3 +1,3 @@
-# M0, M1 ve M2
+# M0, M1 and M2
 
-Planlanan dosyalar: m0.ts, m1-vector.ts, m2-graph.ts, budget.ts. M0 kalıcı kayıt okumaz; güncel durum ve son altı mesaj. M1 doğrulanmış metinlerde vektör araması. M2 aynı başlangıç aramasından en fazla iki ilişki adımı. M1/M2 ortak embedding, kayıt ve 700 token bütçesi. Henüz uygulanmadı.
+Planned files: m0.ts, m1-vector.ts, m2-graph.ts, budget.ts. M0 reads no persistent records; current state and the last six messages only. M1 is vector search over verified texts. M2 takes at most two relation hops from the same initial search. M1/M2 share embeddings, records and a 700-token budget. Not implemented yet.

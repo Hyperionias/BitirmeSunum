@@ -1,9 +1,9 @@
 /**
- * graph.test.ts - Graf deposu ve graf taramasi birim testleri.
+ * graph.test.ts - Graph store and graph traversal unit tests.
  *
- * Bu dosya src/memory/graph/ altindaki modulleri test eder:
- *   - GraphStore: Varliklarin ve iliskilerin bellek ici indekslenmesi ve yonlu sorgulanmasi.
- *   - traverseGraph: Seed varliklardan baslayarak en fazla 2 adim (max_hops: 2) kuraliyla graf gezintisi.
+ * This file tests the modules under src/memory/graph/:
+ *   - GraphStore: in-memory indexing and directed querying of entities and relations.
+ *   - traverseGraph: graph traversal from seed entities with the max 2 hops (max_hops: 2) rule.
  */
 
 import { describe, it } from 'node:test';
@@ -13,11 +13,11 @@ import { GraphStore } from '../../src/memory/graph/graph-store.js';
 import { traverseGraph } from '../../src/memory/graph/traversal.js';
 
 describe('GraphStore & Traversal Tests', () => {
-  // Test dugumleri (varliklar).
+  // Test nodes (entities).
   const e1: Entity = {
     entity_id: 'ent_base',
     type: 'place',
-    name: 'Ana Üs',
+    name: 'Main Base',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 0, y: 64, z: 0 },
@@ -29,7 +29,7 @@ describe('GraphStore & Traversal Tests', () => {
   const e2: Entity = {
     entity_id: 'ent_chest',
     type: 'chest',
-    name: 'Depo Sandığı',
+    name: 'Storage Chest',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 5, y: 64, z: 0 },
@@ -41,7 +41,7 @@ describe('GraphStore & Traversal Tests', () => {
   const e3: Entity = {
     entity_id: 'ent_mine',
     type: 'resource',
-    name: 'Demir Madeni',
+    name: 'Iron Mine',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 20, y: 50, z: 10 },
@@ -53,7 +53,7 @@ describe('GraphStore & Traversal Tests', () => {
   const e4: Entity = {
     entity_id: 'ent_deep_cave',
     type: 'place',
-    name: 'Derin Mağara',
+    name: 'Deep Cave',
     world_id: 'w1',
     dimension: 'overworld',
     position: { x: 50, y: 20, z: 30 },
@@ -62,7 +62,7 @@ describe('GraphStore & Traversal Tests', () => {
     observed_at: '2026-10-20T12:03:00Z',
   };
 
-  // Dugumler arasi baglar: e1 -> e2 (1. hop), e2 -> e3 (2. hop), e3 -> e4 (3. hop).
+  // Links between nodes: e1 -> e2 (hop 1), e2 -> e3 (hop 2), e3 -> e4 (hop 3).
   const r1: Relation = {
     relation_id: 'rel_1',
     from_entity_id: 'ent_base',
@@ -96,31 +96,31 @@ describe('GraphStore & Traversal Tests', () => {
     observed_at: '2026-10-20T12:07:00Z',
   };
 
-  // GraphStore sinifinin varlik ve iliskileri basariyla indeksledigini test eder.
-  it('graf mağazası varlık ve ilişkileri doğru indeksler', () => {
+  // Tests that GraphStore indexes entities and relations successfully.
+  it('graph store indexes entities and relations correctly', () => {
     const graph = new GraphStore([e1, e2, e3], [r1, r2]);
     assert.equal(graph.getAllEntities().length, 3);
     assert.equal(graph.getAllRelations().length, 2);
-    assert.equal(graph.getEntity('ent_base')?.name, 'Ana Üs');
+    assert.equal(graph.getEntity('ent_base')?.name, 'Main Base');
     assert.equal(graph.getOutgoingRelations('ent_base').length, 1);
   });
 
-  // Graf taramasinin en fazla 2 adim ilerledigini ve 3. adimdaki dugumu kesinlikle almadigini dogrular.
-  it('en fazla 2 adım (max_hops: 2) kuralını sıkı şekilde uygular', () => {
+  // Verifies that traversal goes at most 2 hops and never takes the node at hop 3.
+  it('strictly enforces the max 2 hops (max_hops: 2) rule', () => {
     const graph = new GraphStore([e1, e2, e3, e4], [r1, r2, r3]);
 
-    // e1 seed olarak baslandiginda:
+    // Starting with e1 as seed:
     // Hop 0: e1
-    // Hop 1: e2 (r1 ile)
-    // Hop 2: e3 (r2 ile)
-    // Hop 3: e4 (r3 ile) -> 2 adimdan fazla oldugu icin DAHIL EDILMEMELI!
+    // Hop 1: e2 (via r1)
+    // Hop 2: e3 (via r2)
+    // Hop 3: e4 (via r3) -> must NOT be included since it is beyond 2 hops!
     const result = traverseGraph(graph, ['ent_base'], 2);
 
     const visitedIds = result.visitedEntities.map(e => e.entity_id);
     assert.ok(visitedIds.includes('ent_base'));
     assert.ok(visitedIds.includes('ent_chest'));
     assert.ok(visitedIds.includes('ent_mine'));
-    assert.equal(visitedIds.includes('ent_deep_cave'), false, '3. adımdaki e4 taranmamalıdır.');
+    assert.equal(visitedIds.includes('ent_deep_cave'), false, 'e4 at hop 3 must not be traversed.');
 
     assert.equal(result.hopsMap.get('ent_base'), 0);
     assert.equal(result.hopsMap.get('ent_chest'), 1);

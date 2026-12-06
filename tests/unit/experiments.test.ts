@@ -1,11 +1,11 @@
 /**
- * experiments.test.ts - Deney manifesti, kosuculari ve degerlendirici birim testleri.
+ * experiments.test.ts - Experiment manifest, runners and evaluator unit tests.
  *
- * Bu dosya src/experiments/ altindaki deney altyapisini test eder:
- *   - Manifest ve senaryo tanimlari (36 ana hafiza kosusu + 2 ayri politika kosusu).
- *   - Metriklerin JSONL formatinda eklemeli yazilmasi ve ortalama hesaplanmasi.
- *   - M0, M1, M2 hafiza karsilastirmasi ve F0/F1 geri bildirim kosularinin uctan uca yurutulmesi.
- *   - Cevap anahtari ve gizli dunya durumu sizinti denetimleri.
+ * This file tests the experiment infrastructure under src/experiments/:
+ *   - Manifest and scenario definitions (36 main memory runs + 2 separate policy runs).
+ *   - Append-only JSONL metric writing and averaging.
+ *   - End-to-end execution of the M0, M1, M2 memory comparison and F0/F1 feedback runs.
+ *   - Answer key and hidden world state leak checks.
  */
 
 import assert from 'node:assert/strict';
@@ -41,7 +41,7 @@ import {
   writeMetricsJsonl,
 } from '../../src/experiments/index.js';
 
-// Deney yapilandirma sabiti (36 hafiza kosusu ve 30/10/20 veri ayrimi).
+// Experiment configuration constant (36 memory runs and 30/10/20 data split).
 const DEFAULT_EXPERIMENT_CONFIG: ExperimentConfig = {
   schema_version: '1.0',
   random_seed: 22011645,
@@ -75,8 +75,8 @@ const DEFAULT_EXPERIMENT_CONFIG: ExperimentConfig = {
 };
 
 describe('Experiments Module: Manifest & Scenarios', () => {
-  // 4 senaryo x 3 yontem x 3 tekrar = 36 ana kosu ve 2 ayri politika kosusu uretimini dogrular.
-  it('varsayılan parametrelerle 36 ana hafıza koşusu ve 2 ayrı politika koşusu üretir', () => {
+  // Verifies 4 scenarios x 3 methods x 3 repetitions = 36 main runs and 2 separate policy runs.
+  it('produces 36 main memory runs and 2 separate policy runs with default parameters', () => {
     const manifest = createManifest(22011645);
     const validated = getManifest(manifest);
 
@@ -97,8 +97,8 @@ describe('Experiments Module: Manifest & Scenarios', () => {
     assert.strictEqual(splits.test, 20);
   });
 
-  // Kosu kimlikleri ile arama yapildiginda dogru kosunun ve tipin donduruldugunu test eder.
-  it('koşuları benzersiz kimliklerle bulur ve türlerini ayırt eder', () => {
+  // Tests that searching by run id returns the right run and type.
+  it('finds runs by unique ids and distinguishes their types', () => {
     const manifest = createManifest(22011645);
     const memRun = getRunById(manifest, 'memory_0000');
     assert.ok(memRun && isMemoryRun(memRun));
@@ -112,8 +112,8 @@ describe('Experiments Module: Manifest & Scenarios', () => {
     assert.strictEqual(getRunById(manifest, 'non_existent'), undefined);
   });
 
-  // Ajana verilen senaryo tanimlarinda cevap anahtarlarinin ve gizli bloklarin gizlendigini dogrular.
-  it('senaryo tanımlarında cevap anahtarını ve gizli dünya durumunu ajandan gizler', () => {
+  // Verifies that answer keys and hidden blocks are hidden in the scenario definitions given to the agent.
+  it('hides the answer key and hidden world state from the agent in scenario definitions', () => {
     const defs = getScenarioDefinitions();
     const keys = getScenarioAnswerKeys();
 
@@ -130,8 +130,8 @@ describe('Experiments Module: Manifest & Scenarios', () => {
 });
 
 describe('Experiments Module: Metrics JSONL & Aggregation', () => {
-  // Metrik kayitlarinin JSONL dosyasina eklenmesi, okunmasi ve ortalamasinin alinmasini test eder.
-  it('ölçümleri JSONL dosyasına eklemeli yazar, okur ve ortalamasını hesaplar', async () => {
+  // Tests appending, reading and averaging metric records in a JSONL file.
+  it('appends metrics to a JSONL file, reads them and computes averages', async () => {
     const tempFile = join(tmpdir(), `metrics_${randomUUID()}.jsonl`);
     try {
       const e1 = collectMetrics('memory_0000', 22011645, '1.0.0', 'inst_1', DEFAULT_EXPERIMENT_CONFIG, { score: 80 }, 'test', 0);
@@ -156,8 +156,8 @@ describe('Experiments Module: Metrics JSONL & Aggregation', () => {
 });
 
 describe('Experiments Module: 36 Memory Runs, Separate F0/F1 Runner & Evaluator', () => {
-  // 36 ana deney kosusunu, ayri F0/F1 egitim/cikarimini ve degerlendirme raporunu uctan uca test eder.
-  it('36 ana hafıza koşusunu, ayrı F0/F1 politika karşılaştırmasını ve Evaluator raporunu uçtan uca yürütür', async () => {
+  // End-to-end test of the 36 main runs, separate F0/F1 training/inference and the evaluation report.
+  it('runs the 36 main memory runs, the separate F0/F1 policy comparison and the Evaluator report end to end', async () => {
     const tempMetrics = join(tmpdir(), `exp_all_${randomUUID()}.jsonl`);
     try {
       const memRunner = new MemoryRunner({
@@ -169,7 +169,7 @@ describe('Experiments Module: 36 Memory Runs, Separate F0/F1 Runner & Evaluator'
       assert.strictEqual(memResults.length, 36);
       assert.strictEqual(memRunner.getSummary().successfulRuns, 36);
 
-      // M2, S3 (2-adimli graf) senaryosunda Kuzey Erzak Sandigini bulmali; M0 ve M1 ise bilmedigini soylemeli.
+      // In S3 (2-hop graph) M2 must find the North Supply Chest; M0 and M1 must say they don't know.
       const m0s3 = memResults.find((r) => r.memoryMode === 'M0' && r.scenario === 'S3' && r.repetition === 1)!;
       const m1s3 = memResults.find((r) => r.memoryMode === 'M1' && r.scenario === 'S3' && r.repetition === 1)!;
       const m2s3 = memResults.find((r) => r.memoryMode === 'M2' && r.scenario === 'S3' && r.repetition === 1)!;
@@ -178,7 +178,7 @@ describe('Experiments Module: 36 Memory Runs, Separate F0/F1 Runner & Evaluator'
       assert.strictEqual(m1s3.response?.action, 'none');
       assert.strictEqual(m2s3.response?.action, 'deposit');
 
-      // Ayri F0 ve F1 politika kosucusu.
+      // Separate F0 and F1 policy runner.
       const fbRunner = new FeedbackRunner({
         experimentConfig: DEFAULT_EXPERIMENT_CONFIG,
         metricsPath: tempMetrics,
@@ -191,7 +191,7 @@ describe('Experiments Module: 36 Memory Runs, Separate F0/F1 Runner & Evaluator'
       assert.strictEqual(fbResults[0]?.feedbackRecords.length, 20);
       assert.strictEqual(fbResults[1]?.feedbackRecords.length, 20);
 
-      // Degerlendirici (Evaluator) raporu ve skor karsilastirmasi.
+      // Evaluator report and score comparison.
       const evaluator = new Evaluator(tempMetrics, 22011645);
       const allEvals = await evaluator.evaluateAllExperiments();
       assert.strictEqual(allEvals.length, 38);
@@ -201,7 +201,7 @@ describe('Experiments Module: 36 Memory Runs, Separate F0/F1 Runner & Evaluator'
       assert.strictEqual(report.summary.totalFeedbackRuns, 2);
       assert.ok((report.memoryComparison.byMode['M2']?.avgScore ?? 0) > (report.memoryComparison.byMode['M0']?.avgScore ?? 0));
 
-      // Cevap anahtari ve gizli dunya sizinti kontrolu.
+      // Answer key and hidden world leak check.
       const cleanScore = evaluateAgentResponseAgainstKey(
         'S3',
         m2s3.response!,

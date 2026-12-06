@@ -1,22 +1,22 @@
 /**
- * M2 kanitli graf aramasi ile hafiza getirme.
+ * M2 memory retrieval via evidence-backed graph search.
  *
- * Bu modul, once M1 vektor aramasini calistirip en yuksek skorlu seed
- * varliklari bulur; ardindan graf uzerinde en fazla 2 adim ilerleyerek
- * komsu varlik ve iliskileri ortak 700 token butcesine gore paketler.
+ * This module first runs M1 vector search to find the top-scoring seed
+ * entities; then walks at most 2 hops over the graph and packs
+ * neighbor entities and relations within the shared 700-token budget.
  *
- * Girdi: sorgu vektoru, GraphStore ve varlik gomme haritasi.
- * Cikti: M2RetrievalResult (seed, graf varliklari, iliskiler, kanitlar, metin).
- * Projedeki rolu: M1 ile ayni aramadan baslayip iliski adimlariyla genisleyen yontemdir.
+ * Input: query vector, GraphStore and entity embedding map.
+ * Output: M2RetrievalResult (seeds, graph entities, relations, evidence, text).
+ * Role in the project: starts from the same search as M1 and expands via relation hops.
  */
-import type { Entity, EventId, Relation } from '../../domain/types.js';
+import type { Entity, EntityId, EventId, Relation, RelationId } from '../../domain/types.js';
 import type { GraphStore } from '../graph/graph-store.js';
 import { traverseGraph } from '../graph/traversal.js';
-import { DEFAULT_MEMORY_BUDGET_TOKENS, packWithinBudget } from './budget.js';
+import { DEFAULT_MEMORY_BUDGET_TOKENS, estimateTokens, packWithinBudget } from './budget.js';
 import { retrieveM1Entities, formatEntitySummary } from './m1-vector.js';
 
 /**
- * M2 getirmesinin sonucu: seed, graf varliklari, iliskiler, kanitlar ve metin.
+ * M2 retrieval result: seeds, graph entities, relations, evidence and text.
  */
 export interface M2RetrievalResult {
   readonly seedEntities: readonly Entity[];
@@ -28,18 +28,19 @@ export interface M2RetrievalResult {
 }
 
 /**
- * Bir iliskiyi, iki ucundaki varlik adlariyla tek satirlik metne cevirir.
+ * Converts a relation into a single line of text with the names of both endpoints.
  */
 export function formatRelationSummary(relation: Relation, graph: GraphStore): string {
   const fromName = graph.getEntity(relation.from_entity_id)?.name ?? relation.from_entity_id;
   const toName = graph.getEntity(relation.to_entity_id)?.name ?? relation.to_entity_id;
-  return `[İLİŞKİ: ${relation.type}] ${fromName} -> ${toName} [Dayanak: ${relation.evidence_ids.join(', ')}]`;
+  return `[RELATION: ${relation.type}] ${fromName} -> ${toName} [Evidence: ${relation.evidence_ids.join(', ')}]`;
 }
 
 /**
- * M2 kanitli graf aramasi:
- * M1 vektor aramasinin en yuksek skorlu seed varliklarindan baslar,
- * graf uzerinden en fazla 2 adim ilerler ve ortak 700 token butcesine gore paketler.
+ * M2 evidence-backed graph search:
+ * starts from the top-scoring seed entities of M1 vector search,
+ * walks at most 2 hops over the graph and packs within the shared 700-token budget
+ * in seed-ranked priority order (all seeds -> seed[0] 1-hop & 2-hop -> seed[1] 1-hop & 2-hop ...).
  */
 export function retrieveM2Graph(
   queryEmbedding: Float32Array,
@@ -51,40 +52,87 @@ export function retrieveM2Graph(
 ): M2RetrievalResult {
   const allEntities = graph.getAllEntities();
 
-  // 1. Adim: M1 vektor aramasi ile tohum (seed) varliklari belirle
+  // Step 1: determine seed entities via M1 vector search
   const m1Result = retrieveM1Entities(queryEmbedding, allEntities, entityEmbeddings, budgetTokens);
-  // M1 sonucunun en ust seedTopK varligini tohum olarak secer.
+  // Selects the top seedTopK entities of the M1 result as seeds.
   const seedEntities = m1Result.retrievedEntities.slice(0, seedTopK);
   const seedIds = seedEntities.map(e => e.entity_id);
 
-  // 2. Adim: En fazla 2 adim graf taramasi
+  // Step 2: graph traversal of at most 2 hops
   const traversal = traverseGraph(graph, seedIds, maxHops, 20);
 
-  // 3. Adim: Tohum varliklari, komsulari ve iliskileri 700 token butcesinde paketle
-  // Paketlenecek ogeleri varlik ya da iliski olarak tek tipte toplar.
+  // Step 3: pack seeds, then each seed's 1-hop and 2-hop neighborhood in descending seed rank order
+  // so higher-ranked seeds are never starved of their 2-hop context by lower-ranked distractor seeds.
   type PackItem = { type: 'entity'; data: Entity } | { type: 'relation'; data: Relation };
   const itemsToPack: PackItem[] = [];
+  const addedEntityIds = new Set<EntityId>();
+  const addedRelationIds = new Set<RelationId>();
+  const traversedRelSet = new Set<RelationId>(traversal.traversedRelations.map((r) => r.relation_id));
+  const entityMap = new Map<EntityId, Entity>(traversal.visitedEntities.map((e) => [e.entity_id, e]));
 
-  // Graf taramasindaki varliklari ve iliskileri paket listesine ekler.
-  for (const ent of traversal.visitedEntities) {
-    itemsToPack.push({ type: 'entity', data: ent });
-  }
-  for (const rel of traversal.traversedRelations) {
-    itemsToPack.push({ type: 'relation', data: rel });
+  const pushEntity = (ent: Entity | undefined) => {
+    if (ent && !addedEntityIds.has(ent.entity_id)) {
+      addedEntityIds.add(ent.entity_id);
+      itemsToPack.push({ type: 'entity', data: ent });
+    }
+  };
+  const pushRelation = (rel: Relation) => {
+    if (!addedRelationIds.has(rel.relation_id)) {
+      addedRelationIds.add(rel.relation_id);
+      itemsToPack.push({ type: 'relation', data: rel });
+    }
+  };
+
+  // Hop 0: seed entities first
+  for (const seed of traversal.seedEntities) {
+    pushEntity(seed);
   }
 
-  // Ortak token butcesine gore varlik ve iliskileri paketler.
+  // Per-seed 1-hop -> 2-hop expansion within the traversed subgraph
+  for (const seed of traversal.seedEntities) {
+    const hop1Neighbors: EntityId[] = [];
+    for (const rel of graph.getAdjacentRelations(seed.entity_id)) {
+      if (!traversedRelSet.has(rel.relation_id)) continue;
+      pushRelation(rel);
+      const otherId = rel.from_entity_id === seed.entity_id ? rel.to_entity_id : rel.from_entity_id;
+      pushEntity(entityMap.get(otherId));
+      if (traversal.hopsMap.get(otherId) === 1) {
+        hop1Neighbors.push(otherId);
+      }
+    }
+    if (maxHops >= 2) {
+      for (const h1Id of hop1Neighbors) {
+        for (const rel of graph.getAdjacentRelations(h1Id)) {
+          if (!traversedRelSet.has(rel.relation_id)) continue;
+          pushRelation(rel);
+          const h2Id = rel.from_entity_id === h1Id ? rel.to_entity_id : rel.from_entity_id;
+          pushEntity(entityMap.get(h2Id));
+        }
+      }
+    }
+  }
+
+  // Any remaining visited entities or relations
+  for (const ent of traversal.visitedEntities) pushEntity(ent);
+  for (const rel of traversal.traversedRelations) pushRelation(rel);
+
+  const headerOverheadTokens = estimateTokens(
+    '=== VERIFIED ENTITIES ===\n=== EVIDENCE-BACKED GRAPH RELATIONS (Max 2 Hops) ===\n',
+  );
+  const itemBudget = Math.max(1, budgetTokens - headerOverheadTokens);
+
+  // Packs entities and relations within the shared token budget (including headers).
   const packed = packWithinBudget(
     itemsToPack,
     item => (item.type === 'entity' ? formatEntitySummary(item.data) : formatRelationSummary(item.data, graph)),
-    budgetTokens,
+    itemBudget,
   );
 
   const finalEntities: Entity[] = [];
   const finalRelations: Relation[] = [];
   const evidenceIds: EventId[] = [];
 
-  // Paketlenen ogeleri varlik ve iliski listelerine ayirip kanitlari toplar.
+  // Splits packed items into entity and relation lists and collects evidence.
   for (const item of packed.items) {
     if (item.type === 'entity') {
       finalEntities.push(item.data);
@@ -99,27 +147,29 @@ export function retrieveM2Graph(
     }
   }
 
-  // Varlik ve iliskileri baslikli bolumler halinde metne cevirir.
+  // Renders entities and relations as text under section headers.
   const formattedLines: string[] = [];
   if (finalEntities.length > 0) {
-    formattedLines.push('=== DOĞRULANMIŞ VARLIKLAR ===');
+    formattedLines.push('=== VERIFIED ENTITIES ===');
     formattedLines.push(...finalEntities.map(formatEntitySummary));
   }
   if (finalRelations.length > 0) {
-    formattedLines.push('=== KANITLI GRAF İLİŞKİLERİ (Azami 2 Adım) ===');
+    formattedLines.push('=== EVIDENCE-BACKED GRAPH RELATIONS (Max 2 Hops) ===');
     formattedLines.push(...finalRelations.map(r => formatRelationSummary(r, graph)));
   }
 
   const formattedPrompt = formattedLines.length > 0
     ? formattedLines.join('\n')
-    : 'İlgili hafıza kaydı bulunamadı.';
+    : 'No relevant memory records found.';
+
+  const totalTokens = formattedLines.length > 0 ? estimateTokens(formattedPrompt) : 0;
 
   return {
     seedEntities,
     graphEntities: finalEntities,
     traversedRelations: finalRelations,
     evidenceIds,
-    totalTokens: packed.totalTokens,
+    totalTokens,
     formattedPrompt,
   };
 }

@@ -1,12 +1,12 @@
 /**
- * Deney metrikleri toplama, yazma ve okuma yardimcilari.
+ * Helpers for collecting, writing and reading experiment metrics.
  *
- * Bu modul deney kosularinin metrik kayitlarini olusturur, JSONL dosyasina
- * ekler, geri okur ve kayitlari anahtara gore ortalama alir.
+ * This module creates metric records for experiment runs, appends them to a
+ * JSONL file, reads them back and averages records by key.
  *
- * Girdi: kosu kimligi, tohum, surum, ornek, yapilandirma ve metrik sozlugu.
- * Cikti: MetricsEntry kayitlari ve bunlardan turetilen ortalama degerler.
- * Rol: Deney olcumlerinin kalici kaydi ve toplu ozetlenmesi.
+ * Input: run id, seed, version, instance, configuration and metrics map.
+ * Output: MetricsEntry records and averages derived from them.
+ * Role: persistent recording and aggregate summarization of experiment measurements.
  */
 import type { ExperimentConfig } from '../config/schema.js';
 import type { DatasetSplit } from '../domain/types.js';
@@ -14,7 +14,7 @@ import { appendJsonlRecord, readJsonlRecords } from '../storage/append-jsonl.js'
 
 // --- Types ---
 
-// Bir deney kosusunun temel metrik kaydini tanimlar.
+// Defines the base metrics record of an experiment run.
 export interface ExperimentMetrics {
   readonly runId: string;
   readonly seed: number;
@@ -25,7 +25,7 @@ export interface ExperimentMetrics {
   readonly timestamp: string;
 }
 
-// ExperimentMetrics'e veri bolumu (split) ve degerlendirme sirasi ekler.
+// Adds the data split and evaluation index to ExperimentMetrics.
 export interface MetricsEntry extends ExperimentMetrics {
   readonly split: DatasetSplit;
   readonly evaluationIndex: number;
@@ -33,7 +33,7 @@ export interface MetricsEntry extends ExperimentMetrics {
 
 // --- Collection ---
 
-// Verilen alanlardan yeni bir metrik kaydi olusturur.
+// Creates a new metrics record from the given fields.
 export function collectMetrics(
   runId: string,
   seed: number,
@@ -59,7 +59,7 @@ export function collectMetrics(
 
 // --- JSONL I/O ---
 
-// Girdileri tek tek JSONL dosyasina ekler.
+// Appends entries one by one to the JSONL file.
 export async function writeMetricsJsonl(
   path: string,
   entries: readonly MetricsEntry[],
@@ -69,14 +69,14 @@ export async function writeMetricsJsonl(
   }
 }
 
-// JSONL dosyasindaki metrik kayitlarini okur.
+// Reads metric records from the JSONL file.
 export async function readMetricsJsonl(path: string): Promise<MetricsEntry[]> {
   return readJsonlRecords<MetricsEntry>(path);
 }
 
 // --- Aggregation Helpers ---
 
-// Verilen metrik anahtarinin sayisal degerlerinin ortalamasini dondurur.
+// Returns the mean of the numeric values for the given metric key.
 export function computeAverageMetric<T extends { readonly metrics: Record<string, number | string | boolean> }>(
   entries: readonly T[],
   key: string,
@@ -87,7 +87,7 @@ export function computeAverageMetric<T extends { readonly metrics: Record<string
   return values.length === 0 ? null : values.reduce((a, b) => a + b, 0) / values.length;
 }
 
-// Kayitlari veri bolumune (train/dev/test) gore filtreler.
+// Filters records by data split (train/dev/test).
 export function getMetricsBySplit<T extends { readonly split: DatasetSplit }>(
   entries: readonly T[],
   split: DatasetSplit,
@@ -95,7 +95,7 @@ export function getMetricsBySplit<T extends { readonly split: DatasetSplit }>(
   return entries.filter((e) => e.split === split);
 }
 
-// Kayitlari kosu kimligine gore filtreler.
+// Filters records by run id.
 export function getMetricsByRunId<T extends { readonly runId: string }>(
   entries: readonly T[],
   runId: string,

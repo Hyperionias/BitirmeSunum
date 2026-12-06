@@ -1,3 +1,3 @@
 # Kontroller
 
-unit: geçersiz yapılandırma ve model çıktısı reddi. scenarios: aynı yapılandırmayla tekrar üretilebilir başlangıç, 36 koşu planı ve salt okunur politika. Bunlar Mineflayer veya Ollama entegrasyon testi değildir. Gelecek oyun davranışı değişiklikleri için birim ve küçük tekrar üretilebilir senaryo kontrolleri eklenecek.
+unit: invalid configuration and model output rejection. scenarios: reproducible startup with the same configuration, the 36-run plan and the read-only policy. These are not live Mineflayer or Google Gemini API integration tests; the model client is tested with mocked HTTP responses. Unit and small reproducible scenario checks will be added for future gameplay behavior changes.

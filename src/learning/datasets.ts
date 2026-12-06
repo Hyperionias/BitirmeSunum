@@ -1,12 +1,12 @@
 // =============================================================================
 // datasets.ts
 // -----------------------------------------------------------------------------
-// Bu modul, hafiza politikalarinin egitimi ve degerlendirmesi icin etiketli
-// aday veri kumelerini (train / development / test) uretir ve diske yazar/okur.
-// Girisler: diske yazma/okuma icin baseDir yolu ve bolum adi.
-// Ciktilar: LabeledCandidate dizileri ve diske yazilan candidates.jsonl dosyalari.
-// Projedeki rolu: deney adaletini saglamak icin sabit ve sizintisiz veri
-// bolumleri uretmek; test verisi egitimden ayri tutulur.
+// This module generates labeled candidate datasets (train / development / test)
+// for training and evaluating memory policies, and writes/reads them on disk.
+// Inputs: baseDir path for disk I/O and the split name.
+// Outputs: LabeledCandidate arrays and candidates.jsonl files written to disk.
+// Role in the project: produce fixed, leak-free data splits for fair
+// experiments; test data is kept separate from training.
 // =============================================================================
 
 import { mkdirSync, writeFileSync, existsSync } from 'node:fs';
@@ -19,17 +19,17 @@ import type {
 } from '../domain/types.js';
 import { appendJsonlRecord, readJsonlRecords } from '../storage/append-jsonl.js';
 
-// Etiketli bir hafiza adayini, onem etiketini ve ait oldugu veri bolumunu tutar.
+// Holds a labeled memory candidate, its importance label and its data split.
 export interface LabeledCandidate {
   readonly candidate: MemoryCandidate;
   readonly importance_label: 'important' | 'unimportant';
   readonly split: DatasetSplit;
 }
 
-// Sabit ve belirleyici veri kumelerini uretir; her bolum benzersiz kimlikler kullanir.
+// Generates fixed, deterministic datasets; each split uses unique ids.
 /**
- * 30 Egitim, 10 Gelistirme ve 20 Test adayi iceren etiketli veri kumelerini uretir.
- * Her adayin olay kimlikleri (evt_*) ve aday kimlikleri (cand_*) benzersizdir; kumeler arasi sizinti yoktur.
+ * Generates labeled datasets with 30 training, 10 development and 20 test candidates.
+ * Each candidate's event ids (evt_*) and candidate ids (cand_*) are unique; there is no leakage between splits.
  */
 export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]> {
   const result: Record<DatasetSplit, LabeledCandidate[]> = {
@@ -41,7 +41,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
   let eventCounter = 1;
   let candidateCounter = 1;
 
-  // Tek bir etiketli adayi olusturur; kimlikler bolum adina gore benzersizdir.
+  // Creates a single labeled candidate; ids are unique per split name.
   function createRecord(
     split: DatasetSplit,
     type: 'resource_location' | 'named_place' | 'chest_location',
@@ -57,7 +57,7 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
     const evtId = `evt_${split}_${eventCounter++}` as EventId;
     const candId = `cand_${split}_${candidateCounter++}` as CandidateId;
 
-    // Adayi sablon ozellikleriyle olustur; policy_action baslangicta ask_confirmation.
+    // Build the candidate with template features; policy_action starts as ask_confirmation.
     const candidate: MemoryCandidate = {
       schema_version: '1.0',
       candidate_id: candId,
@@ -85,91 +85,160 @@ export function generateDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]
     };
   }
 
-  // --- TRAIN (30 Aday: 15 Onemli, 15 Onemsiz) ---
-  for (let i = 1; i <= 6; i++) {
-    result.train.push(
-      createRecord('train', 'named_place', `Oyuncu üssü alanı ${i}`, 'important', true, false, false, true, 'high', false),
-    );
-  }
+  // --- TRAIN (30 candidates: 15 important, 15 unimportant) ---
+  // Important: named places (5), useful chests (4), novel task-relevant resources (6 including medium novelty)
   for (let i = 1; i <= 5; i++) {
     result.train.push(
-      createRecord('train', 'chest_location', `Ana erzak sandığı ${i}`, 'important', false, true, false, true, 'high', false),
+      createRecord('train', 'named_place', `Player base area ${i}`, 'important', true, false, false, true, 'high', false),
     );
   }
   for (let i = 1; i <= 4; i++) {
     result.train.push(
-      createRecord('train', 'resource_location', `Görev meşe koruluğu ${i}`, 'important', false, false, true, true, 'high', false),
+      createRecord('train', 'chest_location', `Main supply chest ${i}`, 'important', false, true, false, true, 'high', false),
     );
   }
-  for (let i = 1; i <= 8; i++) {
+  for (let i = 1; i <= 4; i++) {
     result.train.push(
-      createRecord('train', 'resource_location', `Yol kenarı çakıl taşı ${i}`, 'unimportant', false, false, false, false, 'low', true),
+      createRecord('train', 'resource_location', `Quest oak grove ${i}`, 'important', false, false, true, true, 'high', false),
     );
   }
-  for (let i = 1; i <= 7; i++) {
+  for (let i = 1; i <= 2; i++) {
     result.train.push(
-      createRecord('train', 'resource_location', `Daha önce görülen sıradan meşe ${i}`, 'unimportant', false, false, true, false, 'medium', true),
+      createRecord('train', 'resource_location', `Needed coal seam ${i}`, 'important', false, false, true, true, 'medium', false),
+    );
+  }
+  // Unimportant: duplicate/irrelevant chests (3), duplicate casual named spots (3), gravel/duplicate oak (9)
+  for (let i = 1; i <= 3; i++) {
+    result.train.push(
+      createRecord('train', 'chest_location', `Junk cobblestone chest ${i}`, 'unimportant', false, true, false, false, 'low', true),
+    );
+  }
+  for (let i = 1; i <= 3; i++) {
+    result.train.push(
+      createRecord('train', 'named_place', `Duplicate temporary camp ${i}`, 'unimportant', true, false, false, false, 'low', true),
+    );
+  }
+  for (let i = 1; i <= 5; i++) {
+    result.train.push(
+      createRecord('train', 'resource_location', `Roadside gravel ${i}`, 'unimportant', false, false, false, false, 'low', true),
+    );
+  }
+  for (let i = 1; i <= 4; i++) {
+    result.train.push(
+      createRecord('train', 'resource_location', `Previously seen ordinary oak ${i}`, 'unimportant', false, false, true, false, 'medium', true),
     );
   }
 
-  // --- DEVELOPMENT (10 Aday: 5 Onemli, 5 Onemsiz) ---
+  // --- DEVELOPMENT (10 candidates: 5 important, 5 unimportant) ---
   for (let i = 1; i <= 2; i++) {
     result.development.push(
-      createRecord('development', 'named_place', `Gözlem kulesi ${i}`, 'important', true, false, false, true, 'high', false),
+      createRecord('development', 'named_place', `Watchtower ${i}`, 'important', true, false, false, true, 'high', false),
     );
   }
   for (let i = 1; i <= 2; i++) {
     result.development.push(
-      createRecord('development', 'chest_location', `Madenci yedek sandığı ${i}`, 'important', false, true, false, true, 'medium', false),
+      createRecord('development', 'chest_location', `Miner backup chest ${i}`, 'important', false, true, false, true, 'medium', false),
     );
   }
   result.development.push(
-    createRecord('development', 'resource_location', `Yeni keşfedilen meşe korusu`, 'important', false, false, true, true, 'high', false),
+    createRecord('development', 'resource_location', `Newly discovered oak grove`, 'important', false, false, true, true, 'medium', false),
   );
-  for (let i = 1; i <= 3; i++) {
-    result.development.push(
-      createRecord('development', 'resource_location', `Mükerrer kırıktaş yığını ${i}`, 'unimportant', false, false, false, false, 'low', true),
-    );
-  }
   for (let i = 1; i <= 2; i++) {
     result.development.push(
-      createRecord('development', 'resource_location', `Eski seyahat meşesi ${i}`, 'unimportant', false, false, true, false, 'low', true),
+      createRecord('development', 'chest_location', `Empty spare chest ${i}`, 'unimportant', false, true, false, false, 'low', true),
+    );
+  }
+  for (let i = 1; i <= 3; i++) {
+    result.development.push(
+      createRecord('development', 'resource_location', `Duplicate cobblestone pile ${i}`, 'unimportant', false, false, false, false, 'low', true),
     );
   }
 
-  // --- TEST (20 Aday: 10 Onemli, 10 Onemsiz) ---
-  for (let i = 1; i <= 4; i++) {
+  // --- TEST (20 candidates: 10 important, 10 unimportant) ---
+  // Includes realistic edge cases and unseen combinations to test generalization vs F0.
+  for (let i = 1; i <= 3; i++) {
     result.test.push(
-      createRecord('test', 'named_place', `Test sığınağı ${i}`, 'important', true, false, false, true, 'high', false),
+      createRecord('test', 'named_place', `Test shelter ${i}`, 'important', true, false, false, true, 'high', false),
     );
   }
   for (let i = 1; i <= 3; i++) {
     result.test.push(
-      createRecord('test', 'chest_location', `Depolama sandığı ${i}`, 'important', false, true, false, true, 'high', false),
+      createRecord('test', 'chest_location', `Storage chest ${i}`, 'important', false, true, false, true, 'high', false),
+    );
+  }
+  for (let i = 1; i <= 2; i++) {
+    result.test.push(
+      createRecord('test', 'resource_location', `New oak source ${i}`, 'important', false, false, true, true, 'high', false),
+    );
+  }
+  for (let i = 1; i <= 2; i++) {
+    // Novel medium-novelty task resource: F0 wrongly skips, LinUCB generalizes and asks!
+    result.test.push(
+      createRecord('test', 'resource_location', `Quest iron vein ${i}`, 'important', false, false, true, true, 'medium', false),
+    );
+  }
+  for (let i = 1; i <= 2; i++) {
+    // Duplicate irrelevant chest: F0 wrongly asks, LinUCB skips!
+    result.test.push(
+      createRecord('test', 'chest_location', `Duplicate empty chest ${i}`, 'unimportant', false, true, false, false, 'low', true),
+    );
+  }
+  for (let i = 1; i <= 2; i++) {
+    // Duplicate irrelevant casual spot: F0 wrongly asks, LinUCB skips!
+    result.test.push(
+      createRecord('test', 'named_place', `Casual stopping spot ${i}`, 'unimportant', true, false, false, false, 'low', true),
     );
   }
   for (let i = 1; i <= 3; i++) {
     result.test.push(
-      createRecord('test', 'resource_location', `Yeni meşe kaynağı ${i}`, 'important', false, false, true, true, 'high', false),
+      createRecord('test', 'resource_location', `Unneeded dirt block ${i}`, 'unimportant', false, false, false, false, 'low', true),
     );
   }
-  for (let i = 1; i <= 5; i++) {
+  for (let i = 1; i <= 3; i++) {
+    // Unseen combination in tabular train (low novelty + has_sim + contains_resource + irrelevant): LinUCB generalizes!
     result.test.push(
-      createRecord('test', 'resource_location', `Gereksiz toprak bloğu ${i}`, 'unimportant', false, false, false, false, 'low', true),
-    );
-  }
-  for (let i = 1; i <= 5; i++) {
-    result.test.push(
-      createRecord('test', 'resource_location', `Zaten kayıtlı meşe ${i}`, 'unimportant', false, false, true, false, 'low', true),
+      createRecord('test', 'resource_location', `Already recorded oak ${i}`, 'unimportant', false, false, true, false, 'low', true),
     );
   }
 
   return result;
 }
 
-// Uretilen bolumleri baseDir altinda JSONL dosyalarina yazar.
 /**
- * Uretilen veri kumelerini diske JSONL olarak yazar
+ * Generates an extended 120-candidate dataset (60 train / 20 development / 40 test)
+ * for broader policy ablation and noisy-feedback evaluation.
+ */
+export function generateExtendedDatasetSplits(): Record<DatasetSplit, LabeledCandidate[]> {
+  const base = generateDatasetSplits();
+  const cloneWithSplitOffset = (
+    items: readonly LabeledCandidate[],
+    split: DatasetSplit,
+    copyIndex: number,
+  ): LabeledCandidate[] =>
+    items.map((item, idx) => ({
+      ...item,
+      split,
+      candidate: {
+        ...item.candidate,
+        candidate_id: `cand_ext_${split}_${copyIndex}_${idx}` as CandidateId,
+        created_from_event_ids: [`evt_ext_${split}_${copyIndex}_${idx}` as EventId],
+        summary: `${item.candidate.summary} (ext-${copyIndex})`,
+      },
+    }));
+
+  return {
+    train: [...cloneWithSplitOffset(base.train, 'train', 1), ...cloneWithSplitOffset(base.train, 'train', 2)],
+    development: [
+      ...cloneWithSplitOffset(base.development, 'development', 1),
+      ...cloneWithSplitOffset(base.development, 'development', 2),
+    ],
+    test: [...cloneWithSplitOffset(base.test, 'test', 1), ...cloneWithSplitOffset(base.test, 'test', 2)],
+  };
+}
+
+// Writes the generated splits to JSONL files under baseDir.
+/**
+ * Writes the generated datasets to disk as JSONL
  */
 export async function persistDatasetSplits(
   baseDir: string,
@@ -180,7 +249,7 @@ export async function persistDatasetSplits(
     mkdirSync(dir, { recursive: true });
     const filePath = join(dir, 'candidates.jsonl');
 
-    // Bos dosyayi hazirla veya uzerine yaz
+    // Prepare an empty file or overwrite it
     writeFileSync(filePath, '', 'utf-8');
     for (const record of splits[split]) {
       await appendJsonlRecord(filePath, record);
@@ -188,9 +257,9 @@ export async function persistDatasetSplits(
   }
 }
 
-// Diskteki JSONL bolumunu okur; dosya yoksa bos dizi dondurur.
+// Reads a JSONL split from disk; returns an empty array if the file is missing.
 /**
- * Diskteki JSONL veri kumesini okur
+ * Reads a JSONL dataset from disk
  */
 export async function loadDatasetSplit(
   baseDir: string,

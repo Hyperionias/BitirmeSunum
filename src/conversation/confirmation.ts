@@ -1,13 +1,13 @@
 /**
- * Hafiza adayi onay akisini yoneten modul.
+ * Module managing the memory candidate confirmation flow.
  *
- * Bekleyen adaylari tutar, oyuncunun evet/hayir yanitini yorumlar ve
- * onaylanan/reddedilen adaylar icin olay ile geri bildirim kayitlari
- * uretir. Yetkisiz oyuncu erisimini reddeder.
+ * Holds pending candidates, interprets the player's yes/no reply and
+ * produces event and feedback records for approved/rejected candidates.
+ * Rejects unauthorized players.
  *
- * Giris: hafiza adayi, oyuncu adi ve oyuncu yanit mesaji.
- * Cikis: ConfirmationResult (durum, mesaj, aday, olay, geri bildirim).
- * Rol: oyuncu onayi olmadan kalici konum yazilmasini engeller.
+ * Input: memory candidate, player name and player reply message.
+ * Output: ConfirmationResult (status, message, candidate, event, feedback).
+ * Role: prevents persistent locations from being written without player approval.
  */
 import { randomUUID } from 'node:crypto';
 import type { AppConfig } from '../config/schema.js';
@@ -15,98 +15,137 @@ import { isAuthorizedPlayer, UnauthorizedPlayerError } from '../bot/owner.js';
 import type { CandidateId, EntityId, FeedbackId, FeedbackRecord, MemoryCandidate } from '../domain/types.js';
 import type { MemoryEvent } from '../observation/events.js';
 
-// Onay bekleyen bir adayin bekletilen hali.
+// A candidate held while awaiting confirmation.
 export interface PendingConfirmation {
   readonly candidate: MemoryCandidate;
   readonly promptMessage: string;
   readonly createdAt: string;
+  // Request time (ms) and number of unresolved player turns; for TTL checks.
+  readonly createdAtMs: number;
+  unresolvedTurns: number;
 }
 
-// Bir onay akisinin olasi sonuc durumlari.
+// Lifetime settings for pending confirmations.
+export interface ConfirmationOptions {
+  // How long a request stays valid (ms). Default 60 s.
+  readonly ttlMs?: number;
+  // Max player turns not interpretable as approve/reject. Default 2.
+  readonly maxUnresolvedTurns?: number;
+  // Clock source for testability.
+  readonly now?: () => number;
+}
+
+// Possible outcome states of a confirmation flow.
 export type ConfirmationStatus = 'approved' | 'rejected' | 'pending' | 'ignored';
 
-// Oyuncu yanitinin cozumlenmesinden sonra dondurulen sonuc.
+// Result returned after resolving the player's reply.
 export interface ConfirmationResult {
   readonly status: ConfirmationStatus;
   readonly message: string;
   readonly candidate?: MemoryCandidate | undefined;
   readonly event?: MemoryEvent | undefined;
   readonly feedback?: FeedbackRecord | undefined;
+  // Command text remaining after removing approve/reject phrases and filler words.
+  // If non-empty, the caller should also process this command in the same turn.
+  readonly residualText?: string | undefined;
 }
 
-// Olumlu yanit sayilan ifadeler.
+// Filler words ignored when computing the residual command text.
+const FILLER_WORDS = new Set([
+  'please', 'it', 'this', 'that', 'then', 'thanks',
+  'okay', 'yeah', 'yep', 'and',
+]);
+
+// Phrases counted as a positive reply.
 const POSITIVE_RESPONSES = [
-  'evet',
-  'onay',
-  'onaylıyorum',
-  'kaydet',
-  'tamam',
-  'hatırla',
   'yes',
   'ok',
-  'kabul',
+  'confirm',
+  'sure',
+  'save',
 ] as const;
 
-// Olumsuz yanit sayilan ifadeler.
+// Phrases counted as a negative reply.
 const NEGATIVE_RESPONSES = [
-  'hayır',
-  'iptal',
-  'reddet',
-  'kaydetme',
-  'vazgeç',
   'no',
   'cancel',
-  'istemiyorum',
 ] as const;
 
-// Bekleyen ve onaylanan adaylari yoneten sinif.
+// Manages pending and approved candidates.
 export class ConfirmationManager {
   private readonly pendingCandidates = new Map<CandidateId, PendingConfirmation>();
   private readonly approvedCandidateIds = new Set<CandidateId>();
 
-  // Yapilandirmayi saklar; oyuncu yetki kontrolu icin kullanilir.
-  constructor(private readonly config: AppConfig) {}
+  // Stores the config; used for player authorization checks.
+  private readonly ttlMs: number;
+  private readonly maxUnresolvedTurns: number;
+  private readonly now: () => number;
 
-  // Bir adayi onay bekleyen listeye ekler ve oyuncuya sorulacak istemi uretir.
+  constructor(private readonly config: AppConfig, options: ConfirmationOptions = {}) {
+    this.ttlMs = options.ttlMs ?? 60_000;
+    this.maxUnresolvedTurns = options.maxUnresolvedTurns ?? 2;
+    this.now = options.now ?? (() => Date.now());
+  }
+
+  // Silently drops expired pending candidates; returns the dropped ones.
+  expireStale(): MemoryCandidate[] {
+    const nowMs = this.now();
+    const expired: MemoryCandidate[] = [];
+    for (const [id, pending] of this.pendingCandidates) {
+      if (nowMs - pending.createdAtMs > this.ttlMs || pending.unresolvedTurns >= this.maxUnresolvedTurns) {
+        this.pendingCandidates.delete(id);
+        expired.push(pending.candidate);
+      }
+    }
+    return expired;
+  }
+
+  // Adds a candidate to the pending list and produces the prompt for the player.
   requestConfirmation(candidate: MemoryCandidate): PendingConfirmation {
-    const promptMessage = `Bu konumu hafızama kaydedeyim mi: "${candidate.summary}"? (evet / hayır)`;
+    const promptMessage = `Should I save this location to memory: "${candidate.summary}"? (yes / no)`;
     const pending: PendingConfirmation = {
       candidate: { ...candidate, status: 'pending' },
       promptMessage,
-      createdAt: new Date().toISOString(),
+      createdAt: new Date(this.now()).toISOString(),
+      createdAtMs: this.now(),
+      unresolvedTurns: 0,
     };
 
     this.pendingCandidates.set(candidate.candidate_id, pending);
     return pending;
   }
 
-  // Onay bekleyen aday var mi?
+  // Is any candidate awaiting confirmation?
   hasPending(): boolean {
+    this.expireStale();
     return this.pendingCandidates.size > 0;
   }
 
-  // Kimlige gore bekleyen adayi doner.
+  // Returns the pending candidate by ID.
   getPending(candidateId: CandidateId): PendingConfirmation | undefined {
     return this.pendingCandidates.get(candidateId);
   }
 
-  // Tum bekleyen adaylari doner.
+  // Returns all pending candidates.
   getAllPending(): readonly PendingConfirmation[] {
     return Array.from(this.pendingCandidates.values());
   }
 
-  // Oyuncu yanitini cozumler ve uygun sonucu uretir.
+  // Resolves the player's reply and produces the result.
   handlePlayerResponse(
     playerName: string,
     messageText: string,
     candidateId?: CandidateId,
   ): ConfirmationResult {
-    // Sadece yetkili oyuncu onay mekanizmasini kullanabilir.
+    // Only the authorized player may use the confirmation mechanism.
     if (!isAuthorizedPlayer(playerName, this.config)) {
-      throw new UnauthorizedPlayerError(`Yetkisiz oyuncu "${playerName}" onay mekanizmasını tetikleyemez.`);
+      throw new UnauthorizedPlayerError(`Unauthorized player "${playerName}" cannot trigger the confirmation mechanism.`);
     }
 
-    // Belirtilen kimligi ya da yoksa son bekleyen adayi sec.
+    // Expired requests must not capture new messages.
+    this.expireStale();
+
+    // Pick the given ID, or the latest pending candidate otherwise.
     let targetPending: PendingConfirmation | undefined;
     if (candidateId) {
       targetPending = this.pendingCandidates.get(candidateId);
@@ -115,25 +154,32 @@ export class ConfirmationManager {
       targetPending = all[all.length - 1];
     }
 
-    // Bekleyen aday yoksa yanit yok sayilir.
+    // With no pending candidate the reply is ignored.
     if (!targetPending) {
       return {
         status: 'ignored',
-        message: 'Onay bekleyen aktif hafıza adayı bulunmuyor.',
+        message: 'No active memory candidate is awaiting confirmation.',
       };
     }
 
-    // Noktalama isaretlerini bosluga cevirip kelimelere ayirir.
+    // Replaces punctuation with spaces and splits into words.
     const cleaned = messageText.toLowerCase().replace(/[.,!?;:]/g, ' ').trim();
     const words = cleaned.split(/\s+/);
     const isPositive = POSITIVE_RESPONSES.some(r => words.includes(r) || cleaned === r || cleaned.startsWith(r + ' '));
     const isNegative = NEGATIVE_RESPONSES.some(r => words.includes(r) || cleaned === r || cleaned.startsWith(r + ' '));
+    // Text other than approve/reject and filler words is the actual command in the same message.
+    const responseWords = new Set<string>([...POSITIVE_RESPONSES, ...NEGATIVE_RESPONSES]);
+    const residualWords = messageText
+      .replace(/[.,!?;:]/g, ' ')
+      .split(/\s+/)
+      .filter(w => w && !responseWords.has(w.toLowerCase()) && !FILLER_WORDS.has(w.toLowerCase()));
+    const residualText = residualWords.length > 0 ? residualWords.join(' ') : undefined;
 
-    // Kayitlarin zaman damgasini bir kez uret.
+    // Generate the record timestamp once.
     const nowIso = new Date().toISOString();
     const candidate = targetPending.candidate;
 
-    // Olumlu yanit: adayi onayla, olay ve geri bildirim kaydi uret.
+    // Positive reply: approve the candidate, produce event and feedback records.
     if (isPositive) {
       this.pendingCandidates.delete(candidate.candidate_id);
       this.approvedCandidateIds.add(candidate.candidate_id);
@@ -152,7 +198,7 @@ export class ConfirmationManager {
         dimension: candidate.proposed_entity?.dimension ?? 'overworld',
         observed_at: nowIso,
         position: candidate.position ?? null,
-        summary: `Oyuncu hafıza adayını onayladı: ${candidate.summary}`,
+        summary: `Player approved memory candidate: ${candidate.summary}`,
         evidence: {
           line_of_sight: true,
           distance: 0,
@@ -175,14 +221,15 @@ export class ConfirmationManager {
 
       return {
         status: 'approved',
-        message: `Hafıza adayı onaylandı ve kalıcı kayda hazırlandı: ${candidate.summary}`,
+        message: `Memory candidate approved and prepared for persistence: ${candidate.summary}`,
         candidate: approvedCandidate,
         event,
         feedback,
+        residualText,
       };
     }
 
-    // Olumsuz yanit: adayi reddet ve geri bildirim kaydi uret.
+    // Negative reply: reject the candidate and produce a feedback record.
     if (isNegative) {
       this.pendingCandidates.delete(candidate.candidate_id);
 
@@ -206,21 +253,26 @@ export class ConfirmationManager {
 
       return {
         status: 'rejected',
-        message: `Hafıza adayı oyuncu tarafından reddedildi: ${candidate.summary}`,
+        message: `Memory candidate rejected by the player: ${candidate.summary}`,
         candidate: rejectedCandidate,
         feedback,
+        residualText,
       };
     }
 
-    // Yanit cozumlenemedi; aday beklemeye devam eder.
+    // Reply unresolved; turn counter increments, candidate dropped past the limit.
+    targetPending.unresolvedTurns += 1;
+    if (targetPending.unresolvedTurns >= this.maxUnresolvedTurns) {
+      this.pendingCandidates.delete(candidate.candidate_id);
+    }
     return {
       status: 'pending',
-      message: 'Oyuncu yanıtı onay veya ret olarak yorumlanamadı; onay bekleniyor.',
+      message: 'Player reply could not be interpreted as approval or rejection; awaiting confirmation.',
       candidate,
     };
   }
 
-  // Dogrudan onayli bir adayi onaylanmis olarak kaydeder.
+  // Registers a directly approved candidate as approved.
   registerDirectApproved(candidate: MemoryCandidate): MemoryCandidate {
     const approved: MemoryCandidate = {
       ...candidate,
@@ -231,17 +283,17 @@ export class ConfirmationManager {
     return approved;
   }
 
-  // Aday daha once onaylandi mi?
+  // Was the candidate approved before?
   isCandidateApproved(candidateId: CandidateId): boolean {
     return this.approvedCandidateIds.has(candidateId);
   }
 
-  // Hedef varlik onayli varliklar arasinda mi (go_to izni)?
+  // Is the target entity among approved entities (go_to permission)?
   canExecuteGoTo(targetEntityId: EntityId, approvedEntities: ReadonlyMap<string, { entity_id: EntityId }>): boolean {
     return approvedEntities.has(targetEntityId);
   }
 
-  // Tum bekleyen ve onaylanan adaylari temizler.
+  // Clears all pending and approved candidates.
   clear(): void {
     this.pendingCandidates.clear();
     this.approvedCandidateIds.clear();

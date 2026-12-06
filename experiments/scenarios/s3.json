@@ -2,10 +2,10 @@
   "schema_version": "1.0",
   "scenario_id": "S3",
   "name": "Değişen bilgi",
-  "status": "draft",
-  "objective": "Aynı konumu yeniden gözleyerek tükenen kaynağın durumunu güncelleme.",
-  "world_snapshot_id": null,
-  "verified_memory_snapshot_id": null,
+  "status": "ready",
+  "objective": "Aynı konum yeniden gözlendikten sonra status='depleted' olarak güncellenen West Iron Vein kaynağının tükendiğini doğru raporlama.",
+  "world_snapshot_id": "thesis_world_v1",
+  "verified_memory_snapshot_id": "thesis_snapshot_v1",
   "minimum_intervening_player_messages": 8,
   "methods": [
     "M0",
@@ -13,6 +13,19 @@
     "M2"
   ],
   "repetitions": 3,
-  "route": [],
-  "messages": []
+  "route": [
+    { "x": 0, "y": 64, "z": 0 },
+    { "x": -48, "y": 54, "z": 18 }
+  ],
+  "messages": [
+    "We mined a lot of stone earlier today.",
+    "My iron pickaxe is almost broken.",
+    "We revisited the western quarry later in the afternoon.",
+    "Let us check our supplies before heading underground.",
+    "Remember we only trust re-observed resource changes.",
+    "I need iron for new armor soon.",
+    "Let us check if that old western vein still has ore.",
+    "Give me the latest verified status instead of guessing.",
+    "What is the current status of the West Iron Vein we revisited?"
+  ]
 }

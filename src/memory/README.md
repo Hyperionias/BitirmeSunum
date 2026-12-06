@@ -1,3 +1,3 @@
-# Ortak hafıza
+# Shared memory
 
-Planlanan dosyalar: extraction.ts, candidates.ts, validation.ts, updates.ts. Kaynak, zaman ve dayanak kimlikleri korunacak. M1/M2 aynı doğrulama, tekrar birleştirme ve güncelleme kurallarını paylaşacak. Gerçek onay olmadan kalıcı konum yazılmayacak. Henüz uygulanmadı.
+Planned files: extraction.ts, candidates.ts, validation.ts, updates.ts. Source, time and evidence IDs will be preserved. M1/M2 will share the same validation, deduplication and update rules. No persistent position is written without real approval. Not implemented yet.

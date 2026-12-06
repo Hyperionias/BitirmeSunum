@@ -1,8 +1,8 @@
-# Mineflayer bağlantısı ve yaşam döngüsü
+# Mineflayer connection and lifecycle
 
-Uygulanan modüller:
-- `owner.ts`: Tek yetkili oyuncu doğrulama fonksiyonu (`isAuthorizedPlayer`) ve `UnauthorizedPlayerError` sınıfı.
-- `connection.ts`: Mineflayer `createBot` fabrikası ve testlerde mock enjeksiyonunu destekleyen `createBotConnection` sarmalayıcısı.
-- `lifecycle.ts`: Beceri yaşam döngüsü (`AbortController`, zaman aşımı `timeout_ms` ve güvenli `stopBot`).
+Implemented modules:
+- `owner.ts`: Single authorized-player check (`isAuthorizedPlayer`) and the `UnauthorizedPlayerError` class.
+- `connection.ts`: Mineflayer `createBot` factory and the `createBotConnection` wrapper that supports mock injection in tests.
+- `lifecycle.ts`: Skill lifecycle (`AbortController`, `timeout_ms` timeout and safe `stopBot`).
 
-Birim testleri `tests/unit/bot-lifecycle.test.ts` içinde doğrulanmıştır.
+Unit tests live in `tests/unit/bot-lifecycle.test.ts`.

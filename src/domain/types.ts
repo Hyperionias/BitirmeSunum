@@ -1,36 +1,47 @@
 /**
- * Projenin ortak alan tiplerini ve kimlik on eklerini tanimlayan modul.
+ * Module defining the project's shared domain types and ID prefixes.
  *
- * Olay, varlik, iliski, aday ve geri bildirim icin kararli kimlik tiplerini;
- * hafiza modlari, politika eylemleri, kayit yapilari ve ozellik vektorlerini
- * tanimlar. Bu tipler konusma, gozlem ve hafiza katmanlarinca paylasilir.
+ * Defines stable ID types for events, entities, relations, candidates and
+ * feedback; memory modes, policy actions, record structures and feature
+ * vectors. Shared by the conversation, observation and memory layers.
  *
- * Giris: yok (sadece tip tanimlari).
- * Cikis: proje genelinde kullanilan TypeScript tipleri.
- * Rol: veri modelinin tek ve ortak tanim noktasi.
+ * Input: none (type definitions only).
+ * Output: TypeScript types used project-wide.
+ * Role: single shared definition point of the data model.
  */
 export type EventId = `evt_${string}`;
-// Kararli on ekli kimlik tipleri (evt_, ent_, rel_, cand_, fb_).
+// Stable prefixed ID types (evt_, ent_, rel_, cand_, fb_).
 export type EntityId = `ent_${string}`;
 export type RelationId = `rel_${string}`;
 export type CandidateId = `cand_${string}`;
 export type FeedbackId = `fb_${string}`;
-// Karsilastirilan hafiza yontemleri.
+// Single shared source of direct approval phrases.
+// Used by the candidate extractor, guards and learning module;
+// the list in config/agent/memory-policy.json is kept equal to this (checked by tests).
+export const DIRECT_APPROVAL_PHRASES = [
+  'remember this',
+  'remember here',
+  'save this',
+  'save here',
+  'mark this',
+] as const;
+
+// Memory methods being compared.
 export type MemoryMode = 'M0' | 'M1' | 'M2';
-// Aday icin izin verilen politika kararlari (dogrudan onay ayri tutulur).
+// Allowed policy decisions for a candidate (direct approval is kept separate).
 export type PolicyAction = 'ask_confirmation' | 'skip_candidate';
-// Egitim/degerlendirme veri bolumleri.
+// Training/evaluation dataset splits.
 export type DatasetSplit = 'train' | 'development' | 'test';
 
-// Uc boyutlu konum.
+// Three-dimensional position.
 export interface Position { readonly x: number; readonly y: number; readonly z: number }
-// Bir kaydin kanit bilgileri; tum kalici kayitlarca kalitilir.
+// Evidence info for a record; inherited by all persistent records.
 export interface Evidence {
   readonly evidence_ids: readonly EventId[];
   readonly source: 'bot_observation' | 'player_statement';
-  readonly observed_at: string; // Saat dilimi iceren ISO 8601; depolama semasinda dogrulanacak.
+  readonly observed_at: string; // ISO 8601 with time zone; validated by the storage schema.
 }
-// Dogrulanmis bir varlik kaydi (oyuncu, yer, kaynak veya sandik).
+// A verified entity record (player, place, resource or chest).
 export interface Entity extends Evidence {
   readonly entity_id: EntityId;
   readonly type: 'player' | 'place' | 'resource' | 'chest';
@@ -38,8 +49,10 @@ export interface Entity extends Evidence {
   readonly world_id: string;
   readonly dimension: string;
   readonly position: Position | null;
+  readonly status?: 'active' | 'depleted' | 'updated' | undefined;
+  readonly updated_at?: string | undefined;
 }
-// Iki varlik arasindaki dogrulanmis iliski.
+// A verified relation between two entities.
 export interface Relation extends Evidence {
   readonly relation_id: RelationId;
   readonly from_entity_id: EntityId;
@@ -48,7 +61,7 @@ export interface Relation extends Evidence {
   readonly valid: boolean;
 }
 
-// Politika modeline giren aday ozellikleri.
+// Candidate features fed to the policy model.
 export interface CandidateFeatures {
   readonly candidate_type: string;
   readonly explicit_memory_request: boolean;
@@ -60,10 +73,10 @@ export interface CandidateFeatures {
   readonly similar_record_exists: boolean;
 }
 
-// Bir adayin yasam dongusundeki durumlari.
+// Lifecycle states of a candidate.
 export type CandidateStatus = 'pending' | 'approved' | 'rejected' | 'skipped';
 
-// Onay akisindaki hafiza adayi kaydi.
+// Memory candidate record in the confirmation flow.
 export interface MemoryCandidate {
   readonly schema_version: '1.0';
   readonly candidate_id: CandidateId;
@@ -83,7 +96,7 @@ export interface MemoryCandidate {
   } | undefined;
 }
 
-// Aday icin uretilen ogrenme geri bildirim kaydi.
+// Learning feedback record produced for a candidate.
 export interface FeedbackRecord {
   readonly schema_version: '1.0';
   readonly feedback_id: FeedbackId;

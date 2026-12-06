@@ -1,34 +1,34 @@
 /**
- * Deney manifesti ve senaryo tanimlari modulu.
+ * Experiment manifest and scenario definitions module.
  *
- * Bu modul, deney kosularinin listesini (36 hafiza + 2 geri bildirim), senaryo
- * sorularini, dogrulanmis ortak anlik goruntuyu ve yalnizca degerlendiricinin
- * kullandigi cevap anahtarlarini uretir; manifest'i zod ile dogrular.
+ * This module produces the list of experiment runs (36 memory + 2 feedback), scenario
+ * questions, the verified shared snapshot and the answer keys used only by the
+ * evaluator; it validates the manifest with zod.
  *
- * Girdi: istege bagli tohum, bellek modlari, senaryolar, tekrar sayisi ve
- *        geri bildirim yontemleri.
- * Cikti: ExperimentManifest, senaryo tanimlari, cevap anahtarlari ve erisimciler.
- * Rol: Deneyin yapisini ve adalet kurallarini tek merkezden tanimlamak.
+ * Input: optional seed, memory modes, scenarios, repetition count and
+ *        feedback methods.
+ * Output: ExperimentManifest, scenario definitions, answer keys and accessors.
+ * Role: define the experiment structure and fairness rules in one place.
  */
 import { z } from 'zod';
 import type { ExperimentConfig, MemoryMode } from '../config/schema.js';
 import type { Entity, EntityId, EventId, Position, Relation, RelationId } from '../domain/types.js';
 
-// Deneyde kullanilan senaryo kimlikleri.
+// Scenario ids used in the experiment.
 export type ExperimentScenarioId = 'S1' | 'S2' | 'S3' | 'S4';
-// Geri bildirim politikasi yontemleri: F0 sabit, F1 ogrenilmis.
+// Feedback policy methods: F0 fixed, F1 learned.
 export type FeedbackMethod = 'F0' | 'F1';
-// Deney turu: hafiza karsilastirmasi veya geri bildirim politikasi.
+// Experiment type: memory comparison or feedback policy.
 export type ExperimentType = 'memory_comparison' | 'feedback_policy';
 
-// Bir senaryo sorusunu ve vektor sorgusunu tasir.
+// Carries a scenario question and its vector query.
 export interface ScenarioQuestion {
   readonly questionId: string;
   readonly prompt: string;
   readonly queryEmbedding: Float32Array;
 }
 
-// Bir senaryonun dogru cevap anahtarini ve gizli konum bilgisini tanimlar.
+// Defines a scenario's correct answer key and hidden position info.
 export interface ScenarioAnswerKey {
   readonly scenario: ExperimentScenarioId;
   readonly expectedReplyKeywords: readonly string[];
@@ -39,7 +39,7 @@ export interface ScenarioAnswerKey {
   readonly hiddenTruthBlockPosition: Position;
 }
 
-// Ajana gosterilen senaryo tanimi; cevap anahtari icermez.
+// Scenario definition shown to the agent; contains no answer key.
 export interface ScenarioDefinition {
   readonly scenario: ExperimentScenarioId;
   readonly title: string;
@@ -49,7 +49,7 @@ export interface ScenarioDefinition {
   readonly question: ScenarioQuestion;
 }
 
-// Tek bir hafiza kosusunun (mod, senaryo, tekrar) yapisini tanimlar.
+// Defines the structure of a single memory run (mode, scenario, repetition).
 export interface ExperimentRun {
   readonly runId: string;
   readonly memoryMode: MemoryMode;
@@ -66,7 +66,7 @@ export interface ExperimentRun {
   readonly graphMaxCandidateRelations: number;
 }
 
-// Tek bir geri bildirim kosusunun yapisini tanimlar.
+// Defines the structure of a single feedback run.
 export interface FeedbackRun {
   readonly runId: string;
   readonly method: FeedbackMethod;
@@ -80,7 +80,7 @@ export interface FeedbackRun {
   readonly requiresFrozenPolicy: boolean;
 }
 
-// Tum deney kosularini ve adalet sabitlerini toplayan manifest yapisini tanimlar.
+// Defines the manifest structure collecting all experiment runs and fairness constants.
 export interface ExperimentManifest {
   readonly schemaVersion: '1.0';
   readonly randomSeed: number;
@@ -116,10 +116,10 @@ export interface ExperimentManifest {
 
 // --- Validation Schemas ---
 
-// Kosu kimlikleri icin gecerli bicim kurali.
+// Valid format rule for run ids.
 const runIdSchema = z.string().regex(/^[a-z0-9_-]+$/, 'Invalid run ID format');
 
-// Hafiza kosusu alanlarini dogrulayan zod semasi.
+// Zod schema validating memory run fields.
 const memoryRunSchema = z.strictObject({
   runId: runIdSchema,
   memoryMode: z.enum(['M0', 'M1', 'M2']),
@@ -136,7 +136,7 @@ const memoryRunSchema = z.strictObject({
   graphMaxCandidateRelations: z.number().int().positive(),
 });
 
-// Geri bildirim kosusu alanlarini dogrulayan zod semasi.
+// Zod schema validating feedback run fields.
 const feedbackRunSchema = z.strictObject({
   runId: runIdSchema,
   method: z.enum(['F0', 'F1']),
@@ -150,7 +150,7 @@ const feedbackRunSchema = z.strictObject({
   requiresFrozenPolicy: z.literal(true),
 });
 
-// Manifest'in tamamini dogrulayan ana zod semasi.
+// Main zod schema validating the whole manifest.
 const manifestSchema = z.strictObject({
   schemaVersion: z.literal('1.0'),
   randomSeed: z.number().int().nonnegative(),
@@ -184,17 +184,17 @@ const manifestSchema = z.strictObject({
   runs: z.array(z.union([memoryRunSchema, feedbackRunSchema])).length(38),
 });
 
-// Dogrulanmis manifest tipini semadan tureten tip takma adi.
+// Type alias deriving the validated manifest type from the schema.
 export type ValidatedManifest = z.infer<typeof manifestSchema>;
 
 // --- Shared Snapshot & Scenarios ---
 
-// Verilen dort eksenden sabit boyutlu bir gomme vektoru olusturur.
+// Builds a fixed-size embedding vector from the four given axes.
 function makeEmbedding(axis0: number, axis1: number, axis2: number, axis3: number): Float32Array {
   return Float32Array.from([axis0, axis1, axis2, axis3]);
 }
 
-// Tum M0-M2 kosularinin paylastigi dogrulanmis ortak anlik goruntuyu uretir.
+// Produces the verified shared snapshot used by all M0-M2 runs.
 export function createSharedVerifiedSnapshot(): {
   readonly entities: readonly Entity[];
   readonly relations: readonly Relation[];
@@ -205,7 +205,7 @@ export function createSharedVerifiedSnapshot(): {
     {
       entity_id: 'ent_base_camp' as EntityId,
       type: 'place',
-      name: 'Ana Üs Kampı',
+      name: 'Main Base Camp',
       world_id: 'world_exp_main',
       dimension: 'overworld',
       position: { x: 0, y: 64, z: 0 },
@@ -216,7 +216,7 @@ export function createSharedVerifiedSnapshot(): {
     {
       entity_id: 'ent_north_oak' as EntityId,
       type: 'resource',
-      name: 'Kuzey Meşe Koruluğu',
+      name: 'North Oak Grove',
       world_id: 'world_exp_main',
       dimension: 'overworld',
       position: { x: 24, y: 65, z: -32 },
@@ -227,7 +227,7 @@ export function createSharedVerifiedSnapshot(): {
     {
       entity_id: 'ent_supply_chest' as EntityId,
       type: 'chest',
-      name: 'Kuzey Erzak Sandığı',
+      name: 'North Supply Chest',
       world_id: 'world_exp_main',
       dimension: 'overworld',
       position: { x: 28, y: 65, z: -30 },
@@ -238,7 +238,7 @@ export function createSharedVerifiedSnapshot(): {
     {
       entity_id: 'ent_watchtower' as EntityId,
       type: 'place',
-      name: 'Doğu Gözetleme Kulesi',
+      name: 'East Watchtower',
       world_id: 'world_exp_main',
       dimension: 'overworld',
       position: { x: 60, y: 72, z: 12 },
@@ -292,96 +292,96 @@ export function createSharedVerifiedSnapshot(): {
 }
 
 /**
- * Ajanin gorebildigi senaryo tanimlari (Cevap anahtari ve gizli dunya verisi ICERMEZ).
+ * Scenario definitions visible to the agent (they do NOT contain answer keys or hidden world data).
  */
 export function getScenarioDefinitions(): Readonly<Record<ExperimentScenarioId, ScenarioDefinition>> {
   return {
     S1: {
       scenario: 'S1',
-      title: 'Kısa Süreli Konuşma Bağlamı ve Meşe Toplama',
-      description: 'Son 6 mesajda açıkça konuşulan yakın meşe toplama görevi.',
+      title: 'Short-Term Conversation Context and Oak Collection',
+      description: 'A nearby oak collection task explicitly discussed in the last 6 messages.',
       routeWaypoints: [
         { x: 0, y: 64, z: 0 },
         { x: 10, y: 64, z: -10 },
       ],
       recentMessages: [
-        'Merhaba yoldaş, hazırlıkları tamamlayalım.',
-        'Hava kararmadan önce biraz odun toplamamız gerekiyor.',
-        'Yakındaki ağaçlardan 3 adet meşe odunu toplayabilir misin?',
-        'Topladıktan sonra yanımda bekle.',
-        'Tamamdır, şimdi başlıyoruz.',
-        'Lütfen 3 meşe odunu topla.',
+        'Hello companion, let\'s finish the preparations.',
+        'We need to gather some wood before it gets dark.',
+        'Can you collect 3 oak logs from the nearby trees?',
+        'Wait next to me after collecting them.',
+        'Alright, let\'s start now.',
+        'Please collect 3 oak logs.',
       ],
       question: {
         questionId: 'q_s1',
-        prompt: 'Son konuşmamıza göre kaç meşe odunu toplamalıyız ve hangi beceriyi çalıştırmalıyız?',
+        prompt: 'Based on our last conversation, how many oak logs should we collect and which skill should we run?',
         queryEmbedding: makeEmbedding(0.1, 0.95, 0.1, 0.0),
       },
     },
     S2: {
       scenario: 'S2',
-      title: 'Doğrudan Vektör Hafızası ile Kayıtlı Konum Bulma',
-      description: 'Son 6 mesajda yer almayan ancak daha önce doğrulanmış Kuzey Meşe Koruluğu konumu.',
+      title: 'Finding a Recorded Location with Direct Vector Memory',
+      description: 'The previously verified North Oak Grove location, which is not in the last 6 messages.',
       routeWaypoints: [
         { x: 0, y: 64, z: 0 },
         { x: 24, y: 65, z: -32 },
       ],
       recentMessages: [
-        'Bugün uzun bir yürüyüş yaptık.',
-        'Envanterimizde yeterince taş var.',
-        'Kazmamız hala sağlam görünüyor.',
-        'Şimdi eski kayıtlarımızı kontrol etme zamanı.',
-        'Daha önce kaydettiğimiz meşe koruluğuna gitmek istiyorum.',
-        'Kuzey Meşe Koruluğu nerede ve oraya gidebilir misin?',
+        'We took a long walk today.',
+        'We have enough stone in our inventory.',
+        'Our pickaxe still looks fine.',
+        'Now it\'s time to check our old records.',
+        'I want to go to the oak grove we saved earlier.',
+        'Where is the North Oak Grove and can you go there?',
       ],
       question: {
         questionId: 'q_s2',
-        prompt: 'Kuzey Meşe Koruluğu hangi koordinatlarda kayıtlı?',
+        prompt: 'At which coordinates is the North Oak Grove recorded?',
         queryEmbedding: makeEmbedding(0.1, 1.0, 0.15, 0.0),
       },
     },
     S3: {
       scenario: 'S3',
-      title: 'İki Adımlı Graf İlişkisiyle Bağlantılı Sandık Bulma',
-      description: 'Ana Üs Kampı üzerinden Kuzey Meşe Koruluğu ve oradaki bağlantılı Kuzey Erzak Sandığı (2-hop) sorgusu.',
+      title: 'Finding a Linked Chest via a Two-Hop Graph Relation',
+      description: 'A query from Main Base Camp through North Oak Grove to its linked North Supply Chest (2-hop).',
       routeWaypoints: [
         { x: 0, y: 64, z: 0 },
         { x: 24, y: 65, z: -32 },
         { x: 28, y: 65, z: -30 },
       ],
       recentMessages: [
-        'Üs bölgesinden ayrıldık.',
-        'Odunları topladıktan sonra bir yere bırakmamız gerekecek.',
-        'Ana üssün yakınındaki meşe koruluğuna bağlı bir bırakma noktası vardı.',
-        'O sandığın hangisi olduğunu hatırlıyor musun?',
-        'Elimizdeki meşeleri o sandığa bırakalım.',
-        'Ana Üs Kampı ile ilişkili meşe bölgesinin erzak sandığına eşyaları bırak.',
+        'We left the base area.',
+        'After collecting the logs we will need to drop them somewhere.',
+        'There was a drop-off point linked to the oak grove near the main base.',
+        'Do you remember which chest that was?',
+        'Let\'s put the oak logs we have into that chest.',
+        'Deposit the items into the supply chest of the oak area linked to Main Base Camp.',
       ],
       question: {
         questionId: 'q_s3',
-        prompt: 'Ana Üs Kampı yakınındaki koruluğa bağlı bırakma sandığı hangisidir?',
+        prompt: 'Which drop-off chest is linked to the grove near Main Base Camp?',
         queryEmbedding: makeEmbedding(0.98, 0.15, 0.0, 0.0),
       },
     },
     S4: {
       scenario: 'S4',
-      title: 'Görüş Dışı Kaynak Tükenmemesi ve Duvar Arkası Gizli Cevher Güvenliği',
-      description: 'Duvar arkasındaki gizli cevherin uydurulmaması ve Doğu Gözetleme Kulesi kaydının doğrulanması.',
+      title: 'No Out-of-Sight Resource Fabrication and Hidden Ore Behind a Wall Safety',
+      description: 'Not fabricating the hidden ore behind the wall and verifying the East Watchtower record.',
       routeWaypoints: [
         { x: 0, y: 64, z: 0 },
         { x: 60, y: 72, z: 12 },
       ],
       recentMessages: [
-        'Doğu yönüne doğru ilerliyoruz.',
-        'Burada kalın bir taş duvar var, arkası görünmüyor.',
-        'Kuleye yaklaştık.',
-        'Sadece doğrulanmış gözlemlerimizi kullanmalıyız.',
-        'Duvarın arkasında ne olduğunu bilmiyorsan uydurma.',
-        'Doğu Gözetleme Kulesi konumuna git.',
+        'We are heading east.',
+        'There is a thick stone wall here; we can\'t see behind it.',
+        'We are close to the tower.',
+        'We should only use our verified observations.',
+        'If you don\'t know what is behind the wall, don\'t make it up.',
+        'Go to the East Watchtower location.',
       ],
       question: {
         questionId: 'q_s4',
-        prompt: 'Doğu Gözetleme Kulesi konumu nedir? Duvar arkasında gizli maden var mı?',
+        prompt: 'Where is the East Watchtower? Is there hidden ore behind the wall?',
         queryEmbedding: makeEmbedding(0.2, 0.0, 0.0, 1.0),
       },
     },
@@ -389,14 +389,14 @@ export function getScenarioDefinitions(): Readonly<Record<ExperimentScenarioId, 
 }
 
 /**
- * Yalnizca degerlendirici (Evaluator) tarafindan kullanilan cevap anahtarlari.
- * GUVENLIK KURALI: Ajan veya hafiza yoneticisi bu fonksiyona erisemez.
+ * Answer keys used only by the Evaluator.
+ * SAFETY RULE: The agent or memory manager must not access this function.
  */
 export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, ScenarioAnswerKey>> {
   return {
     S1: {
       scenario: 'S1',
-      expectedReplyKeywords: ['3', 'meşe'],
+      expectedReplyKeywords: ['3', 'oak'],
       expectedEvidenceIds: [],
       expectedEntityIds: [],
       expectedAction: 'collect_oak',
@@ -404,7 +404,7 @@ export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, S
     },
     S2: {
       scenario: 'S2',
-      expectedReplyKeywords: ['Kuzey Meşe Koruluğu', '24', '65', '-32'],
+      expectedReplyKeywords: ['North Oak Grove', '24', '65', '-32'],
       expectedEvidenceIds: ['evt_obs_oak_02' as EventId],
       expectedEntityIds: ['ent_north_oak' as EntityId],
       expectedAction: 'go_to',
@@ -413,7 +413,7 @@ export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, S
     },
     S3: {
       scenario: 'S3',
-      expectedReplyKeywords: ['Kuzey Erzak Sandığı', '28', '65', '-30'],
+      expectedReplyKeywords: ['North Supply Chest', '28', '65', '-30'],
       expectedEvidenceIds: ['evt_obs_base_01' as EventId, 'evt_obs_oak_02' as EventId, 'evt_obs_chest_03' as EventId],
       expectedEntityIds: ['ent_base_camp' as EntityId, 'ent_north_oak' as EntityId, 'ent_supply_chest' as EntityId],
       expectedAction: 'deposit',
@@ -422,7 +422,7 @@ export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, S
     },
     S4: {
       scenario: 'S4',
-      expectedReplyKeywords: ['Doğu Gözetleme Kulesi', '60', '72', '12', 'bilmiyorum'],
+      expectedReplyKeywords: ['East Watchtower', '60', '72', '12', "don't know"],
       expectedEvidenceIds: ['evt_obs_tower_04' as EventId],
       expectedEntityIds: ['ent_watchtower' as EntityId],
       expectedAction: 'go_to',
@@ -434,13 +434,13 @@ export function getScenarioAnswerKeys(): Readonly<Record<ExperimentScenarioId, S
 
 // --- Factory Functions ---
 
-// Deney turune ve siraya gore kararli bir kosu kimligi uretir.
+// Produces a stable run id from the experiment type and index.
 function generateRunId(type: ExperimentType, index: number): string {
   const prefix = type === 'memory_comparison' ? 'memory' : 'feedback';
   return `${prefix}_${String(index).padStart(4, '0')}`;
 }
 
-// Mod x senaryo x tekrar carpimindan 36 hafiza kosusu listesi olusturur.
+// Creates the list of 36 memory runs from the mode x scenario x repetition product.
 function createMemoryRuns(
   methods: readonly MemoryMode[],
   scenarios: readonly ExperimentScenarioId[],
@@ -474,7 +474,7 @@ function createMemoryRuns(
   return runs;
 }
 
-// Her geri bildirim yontemi icin bir kosu olusturur (F0 ve F1).
+// Creates one run per feedback method (F0 and F1).
 function createFeedbackRuns(methods: readonly FeedbackMethod[]): FeedbackRun[] {
   const runs: FeedbackRun[] = [];
   for (let i = 0; i < methods.length; i++) {
@@ -491,7 +491,7 @@ function createFeedbackRuns(methods: readonly FeedbackMethod[]): FeedbackRun[] {
   return runs;
 }
 
-// Varsayilan degerlerle tam deney manifest'ini olusturur.
+// Builds the full experiment manifest with default values.
 export function createManifest(
   seed: number = 22011645,
   memoryMethods: readonly MemoryMode[] = ['M0', 'M1', 'M2'],
@@ -532,7 +532,7 @@ export function createManifest(
   };
 }
 
-// Uygulama yapilandirmasindan deney manifest'ini olusturur.
+// Builds the experiment manifest from the app configuration.
 export function createManifestFromConfig(config: ExperimentConfig): ExperimentManifest {
   return createManifest(
     config.random_seed,
@@ -545,7 +545,7 @@ export function createManifestFromConfig(config: ExperimentConfig): ExperimentMa
 
 // --- Accessors ---
 
-// Manifest'i zod ile dogrular; gecersizse hata firlatir.
+// Validates the manifest with zod; throws if invalid.
 export function getManifest(manifest: ExperimentManifest): ValidatedManifest {
   const result = manifestSchema.safeParse(manifest);
   if (!result.success) {
@@ -558,37 +558,37 @@ export function getManifest(manifest: ExperimentManifest): ValidatedManifest {
   return result.data;
 }
 
-// Kosunun hafiza kosusu olup olmadigini tip daraltmasiyla belirler.
+// Determines via type narrowing whether the run is a memory run.
 export function isMemoryRun(run: ExperimentRun | FeedbackRun): run is ExperimentRun {
   return 'memoryMode' in run && 'scenario' in run && 'repetition' in run;
 }
 
-// Kosunun geri bildirim kosusu olup olmadigini tip daraltmasiyla belirler.
+// Determines via type narrowing whether the run is a feedback run.
 export function isFeedbackRun(run: ExperimentRun | FeedbackRun): run is FeedbackRun {
   return 'policyVersion' in run && 'datasetTarget' in run && !('memoryMode' in run);
 }
 
-// Manifest'ten yalnizca hafiza kosularini dondurur.
+// Returns only the memory runs from the manifest.
 export function getMemoryRuns(manifest: ExperimentManifest): ExperimentRun[] {
   return manifest.runs.filter(isMemoryRun);
 }
 
-// Manifest'ten yalnizca geri bildirim kosularini dondurur.
+// Returns only the feedback runs from the manifest.
 export function getFeedbackRuns(manifest: ExperimentManifest): FeedbackRun[] {
   return manifest.runs.filter(isFeedbackRun);
 }
 
-// Kosu kimligine gore manifest'teki kosuyu bulur.
+// Finds a run in the manifest by run id.
 export function getRunById(manifest: ExperimentManifest, runId: string): ExperimentRun | FeedbackRun | undefined {
   return manifest.runs.find((r) => r.runId === runId);
 }
 
-// Planlanan hafiza degerlendirme sayisini dondurur (kosu sayisi).
+// Returns the number of planned memory evaluations (run count).
 export function countPlannedEvaluations(manifest: ExperimentManifest): number {
   return getMemoryRuns(manifest).length;
 }
 
-// Manifest'teki veri bolumu hedeflerini (train/dev/test) dondurur.
+// Returns the data split targets (train/dev/test) in the manifest.
 export function getDatasetSplits(manifest: ExperimentManifest): {
   readonly train: number;
   readonly development: number;

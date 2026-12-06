@@ -1,12 +1,12 @@
 // =============================================================================
 // simulated-player.ts
 // -----------------------------------------------------------------------------
-// Bu modul, gercek oyuncu geri bildirimi olmadan egitim ve degerlendirme icin
-// simule edilmis geri bildirim uretir.
-// Girisler: hafiza adayi, secilen eylem, onem etiketi, bolum ve politika surumu.
-// Ciktilar: odul tablosuna gore uretilmis bir FeedbackRecord.
-// Projedeki rolu: bandit egitimine denetimli (supervised) benzeri odul sinyali
-// saglamak; gercek oyuncuya ihtiyac duymadan politika ogrenmeyi mumkun kilar.
+// This module produces simulated feedback for training and evaluation
+// without real player feedback.
+// Inputs: memory candidate, selected action, importance label, split and policy version.
+// Outputs: a FeedbackRecord produced according to the reward table.
+// Role in the project: provide a supervised-like reward signal for bandit
+// training; makes policy learning possible without a real player.
 // =============================================================================
 
 import { randomUUID } from 'node:crypto';
@@ -18,8 +18,9 @@ import type {
   MemoryCandidate,
   PolicyAction,
 } from '../domain/types.js';
+import { DeterministicRandom } from './contextual-bandit.js';
 
-// Onem ve eylem kombinasyonuna gore verilecek simule odulleri tanimlar.
+// Defines the simulated rewards for each importance/action combination.
 export interface RewardTable {
   readonly important_and_asked: number;
   readonly important_and_skipped: number;
@@ -27,7 +28,7 @@ export interface RewardTable {
   readonly unimportant_and_asked: number;
 }
 
-// Varsayilan odul tablosu: onemliyi sormak odullendirilir, gereksiz sormak hafif cezalanir.
+// Default reward table: asking about important items is rewarded, needless asking is mildly penalized.
 export const DEFAULT_REWARD_TABLE: RewardTable = {
   important_and_asked: 1.0,
   important_and_skipped: -1.0,
@@ -35,13 +36,22 @@ export const DEFAULT_REWARD_TABLE: RewardTable = {
   unimportant_and_asked: -0.25,
 };
 
-// Odul tablosuna gore sahte oyuncu geri bildirimi ureten sinif.
+// Class that produces simulated player feedback according to the reward table,
+// with optional deterministic approval-fatigue noise (noiseRate in [0, 1]).
 export class SimulatedPlayer {
-  constructor(private readonly rewardTable: RewardTable = DEFAULT_REWARD_TABLE) {}
+  private readonly prng: DeterministicRandom;
 
-  // Onem etiketine ve secilen eyleme gore odul ve oyuncu yanitini belirler.
+  constructor(
+    private readonly rewardTable: RewardTable = DEFAULT_REWARD_TABLE,
+    private readonly noiseRate: number = 0,
+    seed: number = 22011645,
+  ) {
+    this.prng = new DeterministicRandom(seed);
+  }
+
+  // Determines the reward and player response from the importance label and selected action.
   /**
-   * Hafiza adayi ve politikanin sectigi eyleme gore simule edilmis geri bildirim uretir.
+   * Produces simulated feedback for a memory candidate and the action chosen by the policy.
    */
   evaluateCandidate(
     candidate: MemoryCandidate,
@@ -50,11 +60,18 @@ export class SimulatedPlayer {
     split: DatasetSplit,
     policyVersion: string,
   ): FeedbackRecord {
+    const noisyFlip = this.noiseRate > 0 && this.prng.next() < this.noiseRate;
+    const effectiveLabel: 'important' | 'unimportant' = noisyFlip
+      ? importanceLabel === 'important'
+        ? 'unimportant'
+        : 'important'
+      : importanceLabel;
+
     let simulatedReward: number;
     let playerResponse: 'approved' | 'rejected' | null;
 
-    // Onemli aday: sormak onay ve +1, atlamak -1 uretir.
-    if (importanceLabel === 'important') {
+    // Important candidate: asking yields approval and +1, skipping yields -1.
+    if (effectiveLabel === 'important') {
       if (action === 'ask_confirmation') {
         simulatedReward = this.rewardTable.important_and_asked;
         playerResponse = 'approved';
@@ -63,7 +80,7 @@ export class SimulatedPlayer {
         playerResponse = null;
       }
     } else {
-      // Onemsiz aday: atlamak +0.5, sormak red ve -0.25 uretir.
+      // Unimportant candidate: skipping yields +0.5, asking yields rejection and -0.25.
       if (action === 'skip_candidate') {
         simulatedReward = this.rewardTable.unimportant_and_skipped;
         playerResponse = null;
@@ -73,14 +90,14 @@ export class SimulatedPlayer {
       }
     }
 
-    // Benzersiz fb_ kimligiyle simule geri bildirim kaydi olusturur.
+    // Creates a simulated feedback record with a unique fb_ id.
     const feedbackRecord: FeedbackRecord = {
       schema_version: '1.0',
       feedback_id: `fb_${randomUUID()}` as FeedbackId,
       candidate_id: candidate.candidate_id,
       policy_version: policyVersion,
       split,
-      importance_label: importanceLabel,
+      importance_label: effectiveLabel,
       policy_action: action,
       simulated_reward: simulatedReward,
       player_response: playerResponse,

@@ -1,13 +1,13 @@
 /**
- * learning.test.ts - Etkilesimli ogrenme ve baglamsal bandit birim testleri.
+ * learning.test.ts - Interactive learning and contextual bandit unit tests.
  *
- * Bu dosya src/learning/ altindaki modulleri test eder:
- *   - Baglam anahtari cikarimi ve dogrudan onay tespiti (features.ts).
- *   - Simule edilmis oyuncu odul matrisi (simulated-player.ts).
- *   - F0 sabit kuralli temel politika (fixed-policy.ts).
- *   - F1 Tabular Contextual Bandit algoritmasi (contextual-bandit.ts).
- *   - Veri kumelerinin uretimi ve test verisi yalitim denetimi (datasets.ts).
- *   - Cevrimdisi egitim ve salt-okunur cikarim (train.ts, inference.ts).
+ * This file tests the modules under src/learning/:
+ *   - Context key extraction and direct approval detection (features.ts).
+ *   - Simulated player reward matrix (simulated-player.ts).
+ *   - F0 fixed-rule baseline policy (fixed-policy.ts).
+ *   - F1 Tabular Contextual Bandit algorithm (contextual-bandit.ts).
+ *   - Dataset generation and test data isolation checks (datasets.ts).
+ *   - Offline training and read-only inference (train.ts, inference.ts).
  */
 
 import assert from 'node:assert/strict';
@@ -35,7 +35,7 @@ import {
 } from '../../src/learning/index.js';
 import { PolicyStorageManager } from '../../src/storage/read-only-policy.js';
 
-// Testler icin ornek hafiza adayi uretici yardimci fonksiyon.
+// Helper that produces sample memory candidates for the tests.
 function createDummyCandidate(
   overrides: Partial<MemoryCandidate> = {},
   featureOverrides: Partial<CandidateFeatures> = {},
@@ -57,7 +57,7 @@ function createDummyCandidate(
     candidate_id: `cand_${randomUUID()}` as CandidateId,
     created_from_event_ids: [`evt_${randomUUID()}` as EventId],
     candidate_type: defaultFeatures.candidate_type,
-    summary: 'Örnek meşe ağacı konumu',
+    summary: 'Sample oak tree location',
     features: defaultFeatures,
     policy_action: 'ask_confirmation',
     status: 'pending',
@@ -66,18 +66,18 @@ function createDummyCandidate(
 }
 
 describe('Learning Module: Feature Extraction & Approval', () => {
-  // Dogrudan onay ifadelerinin dogru tespit edildigini test eder.
-  it('doğrudan onay ifadelerini doğru tespit eder', () => {
-    assert.strictEqual(isDirectApproval('Lütfen bunu hatırla bot'), true);
-    assert.strictEqual(isDirectApproval('burayı hatırla ileride geleceğiz'), true);
-    assert.strictEqual(isDirectApproval('burası önemli bir maden'), true);
-    assert.strictEqual(isDirectApproval('koordinatları hafızana kaydet'), true);
-    assert.strictEqual(isDirectApproval('merhaba nasılsın'), false);
-    assert.strictEqual(isDirectApproval('burada biraz odun var'), false);
+  // Tests that direct approval phrases are detected correctly.
+  it('detects direct approval phrases correctly', () => {
+    assert.strictEqual(isDirectApproval('Please remember this bot'), true);
+    assert.strictEqual(isDirectApproval('remember here, we will come back later'), true);
+    assert.strictEqual(isDirectApproval('mark this as an important mine'), true);
+    assert.strictEqual(isDirectApproval('save this coordinate'), true);
+    assert.strictEqual(isDirectApproval('hello how are you'), false);
+    assert.strictEqual(isDirectApproval('there is some wood here'), false);
   });
 
-  // Aday ozelliklerinden ayrik ve tekil baglam anahtarinin cikarildigini test eder.
-  it('bağlam anahtarını ayrık ve tutarlı şekilde üretir', () => {
+  // Tests that a discrete, unique context key is extracted from candidate features.
+  it('produces the context key discretely and consistently', () => {
     const f1: CandidateFeatures = {
       candidate_type: 'named_place',
       explicit_memory_request: false,
@@ -106,8 +106,8 @@ describe('Learning Module: Simulated Player & Rewards', () => {
   const player = new SimulatedPlayer(DEFAULT_REWARD_TABLE);
   const cand = createDummyCandidate();
 
-  // Onemli bir kayit icin onay soruldugunda oyuncunun +1.0 odul vermesini test eder.
-  it('önemli adaya onay sorulduğunda +1.0 ve approved döner', () => {
+  // Tests that the player gives +1.0 when asked to confirm an important record.
+  it('returns +1.0 and approved when confirmation is asked for an important candidate', () => {
     const fb = player.evaluateCandidate(cand, 'ask_confirmation', 'important', 'train', '0.1.0');
     assert.strictEqual(fb.simulated_reward, 1.0);
     assert.strictEqual(fb.player_response, 'approved');
@@ -116,22 +116,22 @@ describe('Learning Module: Simulated Player & Rewards', () => {
     assert.ok(fb.feedback_id.startsWith('fb_'));
   });
 
-  // Onemli kayit sorulmadan atlandiginda oyuncunun -1.0 ceza vermesini test eder.
-  it('önemli aday atlandığında -1.0 ve null döner (ceza)', () => {
+  // Tests that the player gives a -1.0 penalty when an important record is skipped without asking.
+  it('returns -1.0 and null when an important candidate is skipped (penalty)', () => {
     const fb = player.evaluateCandidate(cand, 'skip_candidate', 'important', 'train', '0.1.0');
     assert.strictEqual(fb.simulated_reward, -1.0);
     assert.strictEqual(fb.player_response, null);
   });
 
-  // Onemsiz kayit sessizce atlandiginda oyuncunun +0.5 pozitif odul vermesini test eder.
-  it('önemsiz aday atlandığında +0.5 ve null döner (sessiz onay)', () => {
+  // Tests that the player gives a +0.5 reward when an unimportant record is skipped silently.
+  it('returns +0.5 and null when an unimportant candidate is skipped (silent approval)', () => {
     const fb = player.evaluateCandidate(cand, 'skip_candidate', 'unimportant', 'train', '0.1.0');
     assert.strictEqual(fb.simulated_reward, 0.5);
     assert.strictEqual(fb.player_response, null);
   });
 
-  // Onemsiz kayit icin gereksiz soru soruldugunda oyuncunun -0.25 ceza vermesini test eder.
-  it('önemsiz aday için onay sorulduğunda -0.25 ve rejected döner', () => {
+  // Tests that the player gives a -0.25 penalty for an unnecessary question about an unimportant record.
+  it('returns -0.25 and rejected when confirmation is asked for an unimportant candidate', () => {
     const fb = player.evaluateCandidate(cand, 'ask_confirmation', 'unimportant', 'train', '0.1.0');
     assert.strictEqual(fb.simulated_reward, -0.25);
     assert.strictEqual(fb.player_response, 'rejected');
@@ -141,17 +141,17 @@ describe('Learning Module: Simulated Player & Rewards', () => {
 describe('Learning Module: Fixed Policy (F0 Baseline)', () => {
   const f0 = new FixedPolicy();
 
-  // Acik onay ifadelerinde sabit politikanin onay sorma karari vermesini test eder.
-  it('doğrudan onay veya direct_approve durumunda daima ask_confirmation döner', () => {
+  // Tests that the fixed policy asks for confirmation on explicit approval phrases.
+  it('always returns ask_confirmation for direct approval or direct_approve', () => {
     const directCand = createDummyCandidate({ policy_action: 'direct_approve' });
     assert.strictEqual(f0.decide(directCand), 'ask_confirmation');
 
-    const phraseCand = createDummyCandidate({ summary: 'bunu hatırla evimiz burası' });
+    const phraseCand = createDummyCandidate({ summary: 'remember this, this is our home' });
     assert.strictEqual(f0.decide(phraseCand), 'ask_confirmation');
   });
 
-  // Oyuncunun adlandirdigi konum veya sandik varliginda onay sorma karari verir.
-  it('adlandırılmış konum veya sandık için ask_confirmation döner', () => {
+  // Decides to ask for confirmation when a player-named place or a chest is present.
+  it('returns ask_confirmation for a named place or chest', () => {
     const namedCand = createDummyCandidate({}, { player_named_location: true });
     assert.strictEqual(f0.decide(namedCand), 'ask_confirmation');
 
@@ -159,8 +159,8 @@ describe('Learning Module: Fixed Policy (F0 Baseline)', () => {
     assert.strictEqual(f0.decide(chestCand), 'ask_confirmation');
   });
 
-  // Siradan ve gorevle iliskisiz kaynaklarda adayin atlanmasini (skip) test eder.
-  it('sıradan veya mükerrer kaynak için skip_candidate döner', () => {
+  // Tests that ordinary, task-unrelated resources are skipped.
+  it('returns skip_candidate for an ordinary or duplicate resource', () => {
     const routineCand = createDummyCandidate({}, {
       player_named_location: false,
       contains_chest: false,
@@ -173,8 +173,8 @@ describe('Learning Module: Fixed Policy (F0 Baseline)', () => {
 });
 
 describe('Learning Module: Contextual Bandit (F1 Policy)', () => {
-  // Deterministik rastgele sayi ureticisinin ayni tohumla ayni seriyi verdigini test eder.
-  it('deterministik PRNG aynı tohumla aynı sayı dizisini üretir', () => {
+  // Tests that the deterministic PRNG produces the same series with the same seed.
+  it('deterministic PRNG produces the same number sequence with the same seed', () => {
     const rng1 = new DeterministicRandom(22011645);
     const rng2 = new DeterministicRandom(22011645);
 
@@ -183,37 +183,37 @@ describe('Learning Module: Contextual Bandit (F1 Policy)', () => {
     assert.deepStrictEqual(seq1, seq2);
   });
 
-  // Q degerleri ve ziyaret sayilarinin artimsal ortalama formuluyle guncellenmesini dogrular.
-  it('Q değerlerini ve ziyaret sayılarını artımsal ortalamayla doğru günceller', () => {
-    const bandit = new ContextualBandit({ epsilon_start: 0.0 }); // Kesif kapali.
+  // Verifies Q values and visit counts are updated with the incremental mean formula.
+  it('updates Q values and visit counts correctly with an incremental mean', () => {
+    const bandit = new ContextualBandit({ epsilon_start: 0.0 }); // Exploration off.
     const cand = createDummyCandidate();
 
-    // 1. Odul: +1.0
+    // 1. Reward: +1.0
     bandit.update(cand, 'ask_confirmation', 1.0);
     let contexts = bandit.exportContexts();
     const key = extractContextKey(cand.features);
     assert.strictEqual(contexts[key]?.counts.ask_confirmation, 1);
     assert.strictEqual(contexts[key]?.ask_confirmation, 1.0);
 
-    // 2. Odul: -1.0 -> Ortalama (1.0 + -1.0) / 2 = 0.0
+    // 2. Reward: -1.0 -> Mean (1.0 + -1.0) / 2 = 0.0
     bandit.update(cand, 'ask_confirmation', -1.0);
     contexts = bandit.exportContexts();
     assert.strictEqual(contexts[key]?.counts.ask_confirmation, 2);
     assert.strictEqual(contexts[key]?.ask_confirmation, 0.0);
 
-    // skip_candidate secenegine +0.5 odul ver.
+    // Give skip_candidate a +0.5 reward.
     bandit.update(cand, 'skip_candidate', 0.5);
     contexts = bandit.exportContexts();
     assert.strictEqual(contexts[key]?.counts.skip_candidate, 1);
     assert.strictEqual(contexts[key]?.skip_candidate, 0.5);
 
-    // Artik greedy secimde skip_candidate (0.5 > 0.0) secilmelidir.
+    // Now greedy selection must choose skip_candidate (0.5 > 0.0).
     const action = bandit.selectAction(cand, false);
     assert.strictEqual(action, 'skip_candidate');
   });
 
-  // Epsilon kesif parametresinin her adimda azalarak alt sinira ulasmasini test eder.
-  it('epsilon parametresini belirlenen alt sınıra kadar azaltır', () => {
+  // Tests that the epsilon exploration parameter decays each step down to the floor.
+  it('decays epsilon down to the configured floor', () => {
     const bandit = new ContextualBandit({
       epsilon_start: 0.3,
       epsilon_decay: 0.5,
@@ -224,7 +224,7 @@ describe('Learning Module: Contextual Bandit (F1 Policy)', () => {
     assert.strictEqual(bandit.getEpsilon(), 0.15);
     bandit.decayEpsilon(); // 0.075
     assert.strictEqual(bandit.getEpsilon(), 0.075);
-    bandit.decayEpsilon(); // 0.05 (asgari sinira ulasir)
+    bandit.decayEpsilon(); // 0.05 (reaches the floor)
     assert.strictEqual(bandit.getEpsilon(), 0.05);
     bandit.decayEpsilon();
     assert.strictEqual(bandit.getEpsilon(), 0.05);
@@ -232,33 +232,33 @@ describe('Learning Module: Contextual Bandit (F1 Policy)', () => {
 });
 
 describe('Learning Module: Datasets Generation & Isolation', () => {
-  // 30 egitim, 10 gelistirme ve 20 test adayinin mukerrersiz olusturuldugunu dogrular.
-  it('hedef 30 eğitim, 10 geliştirme ve 20 test adayını eksiksiz ve yalıtılmış üretir', () => {
+  // Verifies that 30 training, 10 development and 20 test candidates are produced without duplicates.
+  it('produces exactly 30 training, 10 development and 20 test candidates, fully isolated', () => {
     const splits = generateDatasetSplits();
 
     assert.strictEqual(splits.train.length, 30);
     assert.strictEqual(splits.development.length, 10);
     assert.strictEqual(splits.test.length, 20);
 
-    // Olay ve aday kimlikleri kumeler arasinda benzersiz olmali.
+    // Event and candidate ids must be unique across the splits.
     const allCandIds = new Set<string>();
     const allEvtIds = new Set<string>();
 
     for (const split of ['train', 'development', 'test'] as const) {
       for (const item of splits[split]) {
-        assert.ok(!allCandIds.has(item.candidate.candidate_id), `Mükerrer candidate_id: ${item.candidate.candidate_id}`);
+        assert.ok(!allCandIds.has(item.candidate.candidate_id), `Duplicate candidate_id: ${item.candidate.candidate_id}`);
         allCandIds.add(item.candidate.candidate_id);
 
         for (const evtId of item.candidate.created_from_event_ids) {
-          assert.ok(!allEvtIds.has(evtId), `Mükerrer event_id: ${evtId}`);
+          assert.ok(!allEvtIds.has(evtId), `Duplicate event_id: ${evtId}`);
           allEvtIds.add(evtId);
         }
       }
     }
   });
 
-  // Veri kumelerinin JSONL dosyalarina yazilip geri okunabilmesini test eder.
-  it('veri kümelerini JSONL dosyalarına başarıyla yazar ve okur', async () => {
+  // Tests that datasets can be written to JSONL files and read back.
+  it('writes datasets to JSONL files and reads them successfully', async () => {
     const tempDir = join(tmpdir(), `datasets_${randomUUID()}`);
     try {
       const originalSplits = generateDatasetSplits();
@@ -280,21 +280,21 @@ describe('Learning Module: Datasets Generation & Isolation', () => {
 });
 
 describe('Learning Module: Offline Training & Read-Only Inference', () => {
-  // Egitim dongusunu, test sizintisi korumasini ve cikarimda salt-okunur calismayi test eder.
-  it('eğitim döngüsünü yürütür, test sızıntısını engeller ve çıkarımda salt-okunur çalışır', async () => {
+  // Tests the training loop, test leak protection and read-only inference.
+  it('runs the training loop, blocks test leakage and works read-only at inference', async () => {
     const tempPolicyFile = join(tmpdir(), `policy_${randomUUID()}.json`);
     try {
       const storage = new PolicyStorageManager(tempPolicyFile);
       const splits = generateDatasetSplits();
 
-      // 1. Guvenlik Denetimi: Test verisi egitim listesine karisirsa hata firlatmali.
+      // 1. Safety check: must throw if test data leaks into the training list.
       const leakedTrain: LabeledCandidate[] = [...splits.train, splits.test[0]!];
       await assert.rejects(
         async () => trainBanditPolicy(leakedTrain, splits.development, storage),
-        /GÜVENLİK İHLALİ/,
+        /SAFETY VIOLATION/,
       );
 
-      // 2. Gecerli Egitim Dongusu.
+      // 2. Valid training loop.
       const result = await trainBanditPolicy(splits.train, splits.development, storage, {
         episodes: 5,
       });
@@ -302,23 +302,23 @@ describe('Learning Module: Offline Training & Read-Only Inference', () => {
       assert.strictEqual(result.trainedPolicy.trained, true);
       assert.strictEqual(result.trainedPolicy.training_examples, 30);
       assert.strictEqual(result.trainedPolicy.development_examples, 10);
-      assert.ok(result.developmentScore > 0, 'Geliştirme skoru pozitif olmalı');
+      assert.ok(result.developmentScore > 0, 'Development score must be positive');
 
-      // 3. Cikarim (Inference): Salt okunur politika yukleme ve karar verme.
+      // 3. Inference: read-only policy loading and decision making.
       const inference = new PolicyInference(storage);
       await inference.load();
       const loadedState = inference.getPolicyState();
       assert.strictEqual(loadedState.trained, true);
 
-      // Cikarim sirasinda onemli sandik adayinda ask_confirmation karari vermeli.
+      // At inference, an important chest candidate must get an ask_confirmation decision.
       const testChestCand = splits.test.find(
         (t) => t.candidate.features.contains_chest && t.importance_label === 'important',
       )!.candidate;
       const decision = inference.decide(testChestCand);
       assert.strictEqual(decision, 'ask_confirmation');
 
-      // Cikarim sirasinda dogrudan onay ifadesi varsa daima ask_confirmation donmeli.
-      const directApproved = createDummyCandidate({ summary: 'bunu hatırla buraya döneceğiz' });
+      // At inference, a direct approval phrase must always return ask_confirmation.
+      const directApproved = createDummyCandidate({ summary: 'remember this, we will come back here' });
       assert.strictEqual(inference.decide(directApproved), 'ask_confirmation');
     } finally {
       await rm(tempPolicyFile, { force: true });

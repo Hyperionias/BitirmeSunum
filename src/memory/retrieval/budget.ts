@@ -1,26 +1,26 @@
 /**
- * Hafiza getirme icin token butcesi yardimcilari.
+ * Token budget helpers for memory retrieval.
  *
- * Bu modul, metnin token sayisini yaklasik olarak tahmin eder ve verilen
- * ogeleri varsayilan 700 tokenlik butceyi asmayacak sekilde oncelik
- * sirasina gore paketler.
+ * This module roughly estimates the token count of text and packs the given
+ * items in priority order so as not to exceed the default 700-token
+ * budget.
  *
- * Girdi: metin veya metne cevrilebilen ogeler ve azami token butcesi.
- * Cikti: tahmini token sayisi ve BudgetPackResult paketi.
- * Projedeki rolu: M1 ve M2 getirme ciktilarinin ortak token sinirini korur.
+ * Input: text or items convertible to text, and a max token budget.
+ * Output: estimated token count and a BudgetPackResult.
+ * Role in the project: enforces the shared token limit of M1 and M2 retrieval output.
  */
-// Ortak hafiza butcesi: 700 token (deneyde M1 ve M2 icin sabit).
+// Shared memory budget: 700 tokens (fixed for M1 and M2 in the experiment).
 export const DEFAULT_MEMORY_BUDGET_TOKENS = 700;
 
 /**
- * Turkce ve kod karisik metin icin karakterden token tahmini (~3 karakter / token).
+ * Character-based token estimate for mixed natural-language and code text (~3 chars / token).
  */
 export function estimateTokens(text: string): number {
   return Math.ceil(text.length / 3);
 }
 
 /**
- * Butce icinde paketlenmis ogelerin sonucu; limitin asilip asilmadigini bildirir.
+ * Result of items packed within the budget; reports whether the limit was exceeded.
  */
 export interface BudgetPackResult<T> {
   readonly items: readonly T[];
@@ -29,7 +29,7 @@ export interface BudgetPackResult<T> {
 }
 
 /**
- * Verilen ogeleri butceyi (varsayilan 700 token) asmayacak sekilde oncelik sirasiyla paketler.
+ * Packs the given items in priority order without exceeding the budget (default 700 tokens).
  */
 export function packWithinBudget<T>(
   items: readonly T[],
@@ -40,12 +40,12 @@ export function packWithinBudget<T>(
   let currentTokens = 0;
   let exceeded = false;
 
-  // Asima olusana kadar ogeleri sirayla pakete ekler.
+  // Adds items to the pack in order until the budget is exceeded.
   for (const item of items) {
     const text = itemToText(item);
     const tokens = estimateTokens(text);
 
-    // Yeni oge butceyi asacaksa paketlemeyi durdurur ve asim isaretler.
+    // Stops packing and flags overflow if the next item would exceed the budget.
     if (currentTokens + tokens > maxBudgetTokens) {
       exceeded = true;
       break;

@@ -1,3 +1,3 @@
-# Kanıtlı bilgi grafiği
+# Evidence-backed knowledge graph
 
-Planlanan dosyalar: entity-resolver.ts, graph-store.ts, traversal.ts. Oyuncu/yer/kaynak/sandık ve visited/near/observed_in/deposit_point ilişkileri. Her ilişki kaynak, zaman ve olay dayanağı gerektirir; yakınlık güvenli rota değildir. Henüz uygulanmadı.
+Planned files: entity-resolver.ts, graph-store.ts, traversal.ts. Player/place/resource/chest entities and visited/near/observed_in/deposit_point relations. Every relation requires a source, time and event evidence; proximity is not a safe route. Not implemented yet.

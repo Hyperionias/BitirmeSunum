@@ -1,19 +1,19 @@
 /**
- * Graf taramasi (traversal) mantigi.
+ * Graph traversal logic.
  *
- * Bu modul, seed varliklardan baslayarak graf uzerinde BFS benzeri bir
- * gezinme yapar. Gidilecek azami adim sayisini sinirlar ve yalnizca gecerli
- * iliskileri takip eder; sonucu TraversalResult icinde toplar.
+ * This module performs a BFS-like walk over the graph starting from seed
+ * entities. It limits the maximum number of hops and follows only valid
+ * relations; the result is collected in a TraversalResult.
  *
- * Girdi: GraphStore, baslangic varlik kimlikleri, azami adim ve iliski sayisi.
- * Cikti: TraversalResult (seed, ziyaret edilen varliklar, iliskiler, adim haritasi).
- * Projedeki rolu: M2 yonteminin graf uzerinde komsu kayitlari genisletmesini saglar.
+ * Input: GraphStore, seed entity IDs, max hops and relation count.
+ * Output: TraversalResult (seeds, visited entities, relations, hop map).
+ * Role in the project: lets the M2 method expand neighbor records over the graph.
  */
 import type { Entity, EntityId, Relation } from '../../domain/types.js';
 import type { GraphStore } from './graph-store.js';
 
 /**
- * Graf taramasi sonucu: tohumlar, ziyaret edilenler, iliskiler ve adim sayilari.
+ * Graph traversal result: seeds, visited entities, relations and hop counts.
  */
 export interface TraversalResult {
   readonly seedEntities: readonly Entity[];
@@ -23,8 +23,8 @@ export interface TraversalResult {
 }
 
 /**
- * Baslangic (seed) varliklarindan baslayarak en fazla maxHops (en fazla 2) adim graf taramasi yapar.
- * Yalnizca gecerli (valid: true) ve dayanagi olan iliskileri takip eder.
+ * Traverses the graph from seed entities for at most maxHops (max 2) hops.
+ * Follows only valid (valid: true) relations that have evidence.
  */
 export function traverseGraph(
   graph: GraphStore,
@@ -32,7 +32,7 @@ export function traverseGraph(
   maxHops: number = 2,
   maxRelations: number = 20,
 ): TraversalResult {
-  // Azami adim sayisini 1..2 araligina sabitler (deney kurali: en fazla 2 adim).
+  // Clamps max hops to the 1..2 range (experiment rule: at most 2 hops).
   const effectiveMaxHops = Math.min(Math.max(1, maxHops), 2);
   const visitedEntityIds = new Set<EntityId>();
   const visitedEntities: Entity[] = [];
@@ -43,7 +43,7 @@ export function traverseGraph(
   const seeds: Entity[] = [];
   const queue: { entityId: EntityId; hop: number }[] = [];
 
-  // Seed varliklari grafa kaydedip kuyruga 0. adimdan ekler.
+  // Registers seed entities and enqueues them at hop 0.
   for (const seedId of seedEntityIds) {
     const ent = graph.getEntity(seedId);
     if (ent) {
@@ -55,25 +55,27 @@ export function traverseGraph(
     }
   }
 
-  // Kuyruk bosalana kadar komsu varliklara dogru genisler.
+  // Expands toward neighbor entities until the queue is empty.
   while (queue.length > 0) {
     const { entityId, hop } = queue.shift()!;
-    // Azami adima ulasan dugumlerden daha fazla genislenmez.
+    // Nodes that reached max hops are not expanded further.
     if (hop >= effectiveMaxHops) continue;
 
     const adjacent = graph.getAdjacentRelations(entityId);
     for (const rel of adjacent) {
-      // Iliski limitine ulasildiysa taramayi durdurur.
+      // Stops traversal if the relation limit is reached.
       if (traversedRelations.length >= maxRelations) break;
-      // Ayni iliskiyi birden fazla izlemez.
+      // Enforce valid, evidence-backed relations only.
+      if (!rel.valid || rel.evidence_ids.length === 0) continue;
+      // Does not follow the same relation more than once.
       if (traversedRelationIds.has(rel.relation_id)) continue;
 
       traversedRelationIds.add(rel.relation_id);
       traversedRelations.push(rel);
 
-      // Iliskinin diger ucundaki komsuyu belirler.
+      // Determines the neighbor at the other end of the relation.
       const neighborId = rel.from_entity_id === entityId ? rel.to_entity_id : rel.from_entity_id;
-      // Komsu daha once gorulmediyse ziyaret eder ve kuyruga ekler.
+      // Visits and enqueues the neighbor if not seen before.
       if (!visitedEntityIds.has(neighborId)) {
         visitedEntityIds.add(neighborId);
         const neighborEnt = graph.getEntity(neighborId);
