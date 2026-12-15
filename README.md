@@ -2,7 +2,7 @@
 
 *Graph Memory and Interactive Learning in Minecraft Agents*
 
-[![Canlı Demo Videosu](https://img.shields.io/badge/YouTube-Canl%C4%B1_Demo_Videosu-FF0000?logo=youtube&logoColor=white)](https://www.youtube.com/watch?v=rIXC2l75aSU)
+[![Canlı Demo Videosu](https://img.shields.io/badge/YouTube-Canl%C4%B1_Demo_Videosu-FF0000?logo=youtube&logoColor=white)](https://youtu.be/I1pBynaXXFc)
 ![Node.js](https://img.shields.io/badge/Node.js-24.x-339933?logo=node.js&logoColor=white)
 ![TypeScript](https://img.shields.io/badge/TypeScript-Strict-3178C6?logo=typescript&logoColor=white)
 ![Mineflayer](https://img.shields.io/badge/Mineflayer-4.39-orange)
@@ -17,9 +17,9 @@
 
 ## Canlı Demo Videosu
 
-[![Canlı Demo Videosu — Minecraft Graf Hafızası ve Telemetri Paneli](https://img.youtube.com/vi/rIXC2l75aSU/hqdefault.jpg)](https://www.youtube.com/watch?v=rIXC2l75aSU)
+[![Canlı Demo Videosu — Minecraft Graf Hafızası ve Telemetri Paneli](https://img.youtube.com/vi/I1pBynaXXFc/hqdefault.jpg)](https://youtu.be/I1pBynaXXFc)
 
-- **YouTube Bağlantısı:** https://www.youtube.com/watch?v=rIXC2l75aSU
+- **YouTube Bağlantısı:** https://youtu.be/I1pBynaXXFc
 - **Video İçeriği:** Canlı Minecraft Java Edition `1.20.1` LAN oynanışı, 4 panelli gerçek zamanlı SSE telemetri ve graf görselleştirme paneli (`http://localhost:3000`), 16 blokluk görüş hattı (`LoS`) gözlemi, oyuncu onay akışı ve `M2` 2-adım graf hafızası ile navigasyon.
 
 ---
